@@ -1,0 +1,8 @@
+# 运行时镜像：直接使用本地已构建好的 dist/，仅依赖已缓存的 nginx:alpine
+# （ECS 无法拉取 node:20-alpine，故构建在本地完成）
+FROM nginx:alpine
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY dist /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/healthz || exit 1
+CMD ["nginx", "-g", "daemon off;"]
