@@ -1,0 +1,7 @@
+services:
+  caixin-web:
+    image: crpi-5sbpw8dtxtotjjw4-vpc.cn-shanghai.personal.cr.aliyuncs.com/zhaomaota/caixin-web:latest
+    container_name: caixin-web
+    restart: unless-stopped
+    ports:
+      - "8084:80"
