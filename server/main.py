@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg2
 import psycopg2.extras
+import psycopg2.pool
 import requests
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -53,12 +54,28 @@ def verify_token(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=401, detail=f"token 无效: {type(error).__name__}") from error
 
 
+_pool: psycopg2.pool.ThreadedConnectionPool | None = None
+
+
+def get_pool() -> psycopg2.pool.ThreadedConnectionPool:
+    global _pool
+    if _pool is None:
+        _pool = psycopg2.pool.ThreadedConnectionPool(1, 8, DATABASE_URL)
+    return _pool
+
+
 def db():
-    conn = psycopg2.connect(DATABASE_URL, connect_timeout=10)
+    """从连接池取连接，用完归还（不每请求新建，避免打满 max_connections）。"""
+    pool_ = get_pool()
+    conn = pool_.getconn()
     try:
         yield conn
     finally:
-        conn.close()
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        pool_.putconn(conn)
 
 
 def rows(cur) -> list[dict[str, Any]]:
