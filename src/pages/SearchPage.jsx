@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { supabase } from '../supabase.js'
+import { useApi } from '../api.js'
 import Highlight from '../components/Highlight.jsx'
 
 const SEARCH_PAGE = 20
@@ -22,6 +22,7 @@ export default function SearchPage() {
   const loadingRef = useRef(false)
   const cacheRef = useRef(new Map())
   const reqIdRef = useRef(0)
+  const api = useApi()
 
   const doSearch = useCallback(async (q, offset, reqId) => {
     if (!q) return
@@ -38,16 +39,9 @@ export default function SearchPage() {
     loadingRef.current = true
     setSearching(true)
     try {
-      const filter = `title.ilike.%${q}%,subtitle.ilike.%${q}%,summary.ilike.%${q}%,author.ilike.%${q}%`
-      const { data, error } = await supabase
-        .from('articles')
-        .select('article_id, title, subtitle, summary, author, cw_num')
-        .or(filter)
-        .in('status', ['ok', 'pending'])
-        .order('cw_num', { ascending: false })
-        .range(offset, offset + SEARCH_PAGE - 1)
+      const res = await api(`/api/search?q=${encodeURIComponent(q)}&offset=${offset}&limit=${SEARCH_PAGE}`)
       if (reqId !== reqIdRef.current) return
-      if (error) { console.error('[Search]', error.message); return }
+      const data = res.items
       if (data) {
         setResults((prev) => {
           const merged = offset === 0 ? data : [...prev, ...data]
@@ -68,11 +62,13 @@ export default function SearchPage() {
           })
         }
       }
+    } catch (error) {
+      console.error('[Search]', error.message)
     } finally {
       loadingRef.current = false
       setSearching(false)
     }
-  }, [])
+  }, [api])
 
   // query 变化 → 重新搜索
   useEffect(() => {

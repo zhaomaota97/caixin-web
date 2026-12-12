@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { supabase } from '../supabase.js'
+import { useApi } from '../api.js'
 
 const PAGE_SIZE = 18
 const YEARS = ['全部', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016', '2015', '2014']
@@ -33,22 +33,21 @@ export default function HomePage() {
   const pageRef = useRef(0)
   const loadingRef = useRef(false)
   const reqIdRef = useRef(0)
+  const api = useApi()
 
   const fetchIssues = useCallback(async (pageIndex, yr, reqId) => {
     if (loadingRef.current) return
     loadingRef.current = true
     setLoading(true)
-    const from = pageIndex * PAGE_SIZE
-    let query = supabase
-      .from('issues')
-      .select('cw_num, title, publish_date, cover_image, issue_num')
-      .not('issue_num', 'is', null)
-      .not('cover_image', 'is', null)
-      .gt('issue_num', 0)
-      .order('issue_num', { ascending: false })
-      .range(from, from + PAGE_SIZE - 1)
-    if (yr !== '全部') query = query.eq('year', parseInt(yr, 10))
-    const { data } = await query
+    const qs = new URLSearchParams({ page: String(pageIndex), page_size: String(PAGE_SIZE) })
+    if (yr !== '全部') qs.set('year', yr)
+    let data = null
+    try {
+      const res = await api(`/api/issues?${qs.toString()}`)
+      data = res.items
+    } catch {
+      data = null
+    }
     // 年份切换后到达的旧请求结果直接丢弃
     if (reqId !== reqIdRef.current) { loadingRef.current = false; setLoading(false); return }
     if (data) {
@@ -60,7 +59,7 @@ export default function HomePage() {
     }
     loadingRef.current = false
     setLoading(false)
-  }, [])
+  }, [api])
 
   useEffect(() => {
     reqIdRef.current++

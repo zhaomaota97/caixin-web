@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { supabase } from '../supabase.js'
+import { useApi } from '../api.js'
 
 // —— 处理正文 DOM：插入首图 + 懒加载图片骨架（移植自移动端 WebView 脚本）——
 function processArticleDom(content, leadImageHtml) {
@@ -84,6 +84,7 @@ export default function ArticlePage() {
   const [find, setFind] = useState('')
   const [matchTotal, setMatchTotal] = useState(0)
   const [matchIndex, setMatchIndex] = useState(0)
+  const api = useApi()
 
   useEffect(() => {
     let cancelled = false
@@ -94,17 +95,13 @@ export default function ArticlePage() {
       if (cached) setData(JSON.parse(cached))
     } catch {}
     async function run() {
-      const { data: row, error } = await supabase
-        .from('articles')
-        .select('title, author, summary, lead_image_html, content_html')
-        .eq('article_id', articleId)
-        .single()
-      if (cancelled) return
-      if (row) {
+      try {
+        const row = await api(`/api/articles/${encodeURIComponent(articleId)}`)
+        if (cancelled || !row) return
         setData(row)
         try { localStorage.setItem(`article_data_${articleId}`, JSON.stringify(row)) } catch {}
-      } else if (error) {
-        console.error('Fetch article failed:', error.message)
+      } catch (error) {
+        if (!cancelled) console.error('Fetch article failed:', error.message)
       }
     }
     run()

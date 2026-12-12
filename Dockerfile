@@ -1,19 +1,18 @@
-# —— 构建阶段 ——
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
+# 前端构建 + 后端运行，单容器（FastAPI 同时托管 dist 与 /api）
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY package.json package-lock.json* ./
+RUN npm install --no-audit --no-fund
 COPY . .
-# Logto config baked into the bundle (override via --build-arg); defaults to prod tenant.
-ARG VITE_LOGTO_ENDPOINT=https://auth.focus.beer/
-ARG VITE_LOGTO_APP_ID=3bdujivqjviw34l76i7cy
-ENV VITE_LOGTO_ENDPOINT=$VITE_LOGTO_ENDPOINT VITE_LOGTO_APP_ID=$VITE_LOGTO_APP_ID
 RUN npm run build
 
-# —— 运行阶段：nginx 托管静态产物 ——
-FROM nginx:alpine
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/healthz || exit 1
-CMD ["nginx", "-g", "daemon off;"]
+FROM python:3.12-slim
+WORKDIR /app
+COPY server/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server/main.py ./main.py
+COPY --from=web /web/dist ./dist
+
+ENV PORT=8080
+EXPOSE 8080
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]

@@ -1,50 +1,22 @@
-name: Build and Deploy
+name: deploy
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+# 财新周刊网页版：单容器（FastAPI 托管前端 + /api），登录后才能访问
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Log in to Aliyun ACR
-        uses: docker/login-action@v3
-        with:
-          registry: crpi-5sbpw8dtxtotjjw4.cn-shanghai.personal.cr.aliyuncs.com
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
-      - name: Build & push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: crpi-5sbpw8dtxtotjjw4.cn-shanghai.personal.cr.aliyuncs.com/zhaomaota/caixin-web:latest
-
   deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Copy compose to ECS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          key: ${{ secrets.ECS_SSH_KEY }}
-          source: docker-compose.yml
-          target: /opt/caixin-web
-      - name: Pull & restart on ECS
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          key: ${{ secrets.ECS_SSH_KEY }}
-          command_timeout: 30m
-          script: |
-            set -e
-            cd /opt/caixin-web
-            docker compose pull
-            docker compose up -d
-            docker image prune -f
+    uses: zhaomaota97/focus-infra/.github/workflows/deploy-app.yml@v1
+    with:
+      app: caixin-web
+      type: docker
+      domain: caixin.focus.beer
+      port: 8080
+      health_path: /api/health
+      memory_limit: 384m
+      transport: ssh # 不经 ACR：构建后直接传到服务器
+      use_env_file: true # 读取 /srv/stack/caixin-web/.env
+      data_network: true # 接入 data 网络，连 platform-postgres
+    secrets: inherit

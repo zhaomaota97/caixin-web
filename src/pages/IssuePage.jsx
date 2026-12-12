@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom'
-import { supabase } from '../supabase.js'
+import { useApi } from '../api.js'
 
 export default function IssuePage() {
   const { cwNum } = useParams()
@@ -10,6 +10,7 @@ export default function IssuePage() {
   const [meta, setMeta] = useState(null)
   const [loading, setLoading] = useState(true)
   const [coverLoaded, setCoverLoaded] = useState(false)
+  const api = useApi()
 
   useEffect(() => {
     let cancelled = false
@@ -29,22 +30,17 @@ export default function IssuePage() {
     } catch {}
 
     async function run() {
-      const [issueRes, articlesRes] = await Promise.all([
-        supabase.from('issues').select('cover_image, publish_date, issue_num, title').eq('cw_num', cwNum).single(),
-        supabase
-          .from('articles')
-          .select('article_id, title, summary, section_name, section_order, article_order')
-          .eq('cw_num', cwNum)
-          .neq('status', 'no_link')
-          .order('section_order', { ascending: true })
-          .order('article_order', { ascending: true }),
+      const [issueData, articlesData] = await Promise.all([
+        api(`/api/issues/${encodeURIComponent(cwNum)}`).catch(() => null),
+        api(`/api/issues/${encodeURIComponent(cwNum)}/articles`).catch(() => ({ items: [] })),
       ])
       if (cancelled) return
       let newMeta = meta
       let newSections = sections
-      if (issueRes.data) { newMeta = issueRes.data; setMeta(newMeta) }
-      if (articlesRes.data) {
-        const grouped = articlesRes.data.reduce((acc, cur) => {
+      if (issueData) { newMeta = issueData; setMeta(newMeta) }
+      const articles = articlesData?.items || []
+      if (articles.length > 0) {
+        const grouped = articles.reduce((acc, cur) => {
           const sec = cur.section_name || '其他'
           ;(acc[sec] = acc[sec] || []).push(cur)
           return acc

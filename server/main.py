@@ -1,0 +1,179 @@
+"""财新周刊网页版后端。
+
+- 提供只读 API（/api/*），数据来自共享 PostgreSQL（platform-postgres 的 caixin 库）
+- 同时把前端 dist/ 作为静态站点托管
+- 所有 /api 请求必须带有效的 Logto access token（不校验角色，登录即可）
+
+环境变量：
+    DATABASE_URL    postgresql://caixin:***@platform-postgres:5432/caixin
+    LOGTO_ISSUER    https://auth.focus.beer/oidc
+    LOGTO_AUDIENCE  https://caixin.focus.beer/api
+    PORT            8080
+"""
+
+import os
+import time
+from typing import Any
+
+import psycopg2
+import psycopg2.extras
+import requests
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from jwt import PyJWKClient
+import jwt
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+ISSUER = os.environ.get("LOGTO_ISSUER", "https://auth.focus.beer/oidc")
+AUDIENCE = os.environ.get("LOGTO_AUDIENCE", "https://caixin.focus.beer/api")
+STATIC_DIR = os.environ.get("STATIC_DIR", "/app/dist")
+
+app = FastAPI(title="caixin-web", docs_url=None, redoc_url=None, openapi_url=None)
+
+_jwks = PyJWKClient(ISSUER.rstrip("/") + "/jwks", cache_keys=True)
+
+
+def verify_token(request: Request) -> dict[str, Any]:
+    """校验 Bearer token：签名、issuer、audience、过期时间。不校验角色。"""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="需要登录")
+    token = header[7:].strip()
+    try:
+        signing_key = _jwks.get_signing_key_from_jwt(token)
+        return jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["ES384", "RS256"],
+            audience=AUDIENCE,
+            issuer=ISSUER,
+        )
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(status_code=401, detail=f"token 无效: {type(error).__name__}") from error
+
+
+def db():
+    conn = psycopg2.connect(DATABASE_URL, connect_timeout=10)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def rows(cur) -> list[dict[str, Any]]:
+    cols = [c.name for c in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"ok": "true"}
+
+
+@app.get("/api/issues")
+def list_issues(
+    year: int | None = None,
+    page: int = Query(0, ge=0),
+    page_size: int = Query(18, ge=1, le=100),
+    conn=Depends(db),
+    _claims: dict = Depends(verify_token),
+):
+    where = ["issue_num is not null", "cover_image is not null", "issue_num > 0"]
+    params: list[Any] = []
+    if year is not None:
+        where.append("year = %s")
+        params.append(year)
+    sql = f"""
+        select cw_num, title, publish_date, cover_image, issue_num
+        from issues where {' and '.join(where)}
+        order by issue_num desc
+        limit %s offset %s
+    """
+    params += [page_size, page * page_size]
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return {"items": rows(cur)}
+
+
+@app.get("/api/issues/{cw_num}")
+def get_issue(cw_num: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+    with conn.cursor() as cur:
+        cur.execute(
+            "select cw_num, title, publish_date, cover_image, issue_num from issues where cw_num = %s",
+            (cw_num,),
+        )
+        data = rows(cur)
+    if not data:
+        raise HTTPException(status_code=404, detail="期号不存在")
+    return data[0]
+
+
+@app.get("/api/issues/{cw_num}/articles")
+def get_issue_articles(cw_num: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select article_id, title, summary, section_name, section_order, article_order
+            from articles
+            where cw_num = %s and status <> 'no_link'
+            order by section_order asc nulls last, article_order asc nulls last
+            """,
+            (cw_num,),
+        )
+        return {"items": rows(cur)}
+
+
+@app.get("/api/articles/{article_id}")
+def get_article(article_id: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select article_id, cw_num, title, subtitle, author, summary,
+                   lead_image_html, content_html
+            from articles where article_id = %s
+            """,
+            (article_id,),
+        )
+        data = rows(cur)
+    if not data:
+        raise HTTPException(status_code=404, detail="文章不存在")
+    return data[0]
+
+
+@app.get("/api/search")
+def search(
+    q: str = Query(..., min_length=1, max_length=100),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    conn=Depends(db),
+    _claims: dict = Depends(verify_token),
+):
+    pattern = f"%{q}%"
+    sql = """
+        select article_id, cw_num, title, subtitle, summary, author
+        from articles
+        where status in ('ok', 'pending')
+          and (title ilike %s or subtitle ilike %s or summary ilike %s or author ilike %s)
+        order by cw_num desc
+        limit %s offset %s
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (pattern, pattern, pattern, pattern, limit, offset))
+        return {"items": rows(cur)}
+
+
+# ---- 静态站点（SPA）----
+if os.path.isdir(STATIC_DIR):
+    app.mount("/assets", StaticFiles(directory=os.path.join(STATIC_DIR, "assets")), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa(full_path: str):
+        candidate = os.path.join(STATIC_DIR, full_path)
+        if full_path and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+else:
+    @app.get("/")
+    def no_static():
+        return JSONResponse({"error": f"静态目录不存在: {STATIC_DIR}"}, status_code=500)
