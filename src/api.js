@@ -12,7 +12,9 @@ export function useApi() {
 
   return useCallback(
     async (path) => {
-      const token = await getAccessToken(API_RESOURCE, [API_SCOPE])
+      // 注意签名：getAccessToken(resource?, organizationId?, scopes?)
+      // 第二个参数是 organizationId，第二个传 scope 会被当成组织 ID（会报 access_denied）
+      const token = await getAccessToken(API_RESOURCE, undefined, [API_SCOPE])
       if (!token) throw new Error('未登录')
       const res = await fetch(path, { headers: { Authorization: `Bearer ${token}` } })
       if (res.status === 401) throw new Error('登录已失效，请重新登录')
