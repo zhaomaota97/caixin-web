@@ -2,6 +2,10 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Link, NavLink, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useTheme } from '../ThemeContext.jsx'
 import { useLogto, REDIRECT_URI, POST_LOGOUT_REDIRECT_URI } from '../logto.jsx'
+import { IconSearch, IconContrast, IconCheck, IconDownload } from './Icons.jsx'
+
+// 安卓安装包下载页挂在官网下
+const APP_DOWNLOAD_URL = 'https://focus.beer/app/caixin/'
 
 export default function Header() {
   const { theme, themeId, setThemeId, THEMES } = useTheme()
@@ -80,10 +84,17 @@ export default function Header() {
             placeholder="搜索标题、作者、摘要…"
             aria-label="搜索"
           />
-          <span className="search-ico">🔍</span>
+          <span className="search-ico"><IconSearch size={17} /></span>
         </form>
 
-        <button className="theme-btn" onClick={() => setModal(true)} title="切换主题">◐</button>
+        <a className="download-btn" href={APP_DOWNLOAD_URL} title="下载看财新 App（Android）">
+          <IconDownload size={15} />
+          <span>下载 App</span>
+        </a>
+
+        <button className="theme-btn" onClick={() => setModal(true)} title="切换主题" aria-label="切换主题">
+          <IconContrast size={18} />
+        </button>
         {isAuthenticated ? (
           <button
             className="account-avatar"
@@ -109,7 +120,7 @@ export default function Header() {
               >
                 <span className="theme-dot" style={{ background: t.brand }} />
                 <span className="label">{t.label}</span>
-                {themeId === t.id && <span className="check">✓</span>}
+                {themeId === t.id && <span className="check"><IconCheck size={15} /></span>}
               </div>
             ))}
           </div>

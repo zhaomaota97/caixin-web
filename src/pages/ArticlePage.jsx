@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react'
+﻿import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useApi } from '../api.js'
+import { IconArrowUp, IconArrowDown, IconArrowLeft, IconSearch } from '../components/Icons.jsx'
 
 // —— 处理正文 DOM：插入首图 + 懒加载图片骨架（移植自移动端 WebView 脚本）——
 function processArticleDom(content, leadImageHtml) {
@@ -200,17 +201,19 @@ export default function ArticlePage() {
             autoFocus
           />
           <span className="find-count">{matchTotal > 0 ? `${matchIndex} / ${matchTotal}` : '0 / 0'}</span>
-          <button className="nav-btn" onClick={prevMatch} disabled={matchTotal === 0}>↑</button>
-          <button className="nav-btn" onClick={nextMatch} disabled={matchTotal === 0}>↓</button>
-          <button className="close-btn" onClick={closeFind}>×</button>
+          <button className="nav-btn" onClick={prevMatch} disabled={matchTotal === 0} aria-label="上一处"><IconArrowUp size={15} /></button>
+          <button className="nav-btn" onClick={nextMatch} disabled={matchTotal === 0} aria-label="下一处"><IconArrowDown size={15} /></button>
+          <button className="close-btn" onClick={closeFind} aria-label="关闭查找">×</button>
         </div>
       )}
 
       <article className="article-wrap">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button className="article-back" onClick={() => navigate(-1)}>← 返回</button>
+          <button className="article-back" onClick={() => navigate(-1)}>
+            <IconArrowLeft size={15} /> <span>返回</span>
+          </button>
           <button className="article-back" onClick={() => setFinding((v) => !v)}>
-            {finding ? '关闭查找' : '🔍 查找'}
+            {finding ? '关闭查找' : (<><IconSearch size={15} /> <span>查找</span></>)}
           </button>
         </div>
         <h1 className="art-title">{data.title}</h1>

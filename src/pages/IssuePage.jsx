@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+﻿import React, { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom'
 import { useApi } from '../api.js'
+import { IconArrowLeft } from '../components/Icons.jsx'
 
 export default function IssuePage() {
   const { cwNum } = useParams()
@@ -68,7 +69,7 @@ export default function IssuePage() {
 
   return (
     <main className="page">
-      <button className="back-link" onClick={() => navigate(-1)}>← 返回</button>
+      <button className="back-link" onClick={() => navigate(-1)}><IconArrowLeft size={15} /> <span>返回</span></button>
       <div className="issue-detail">
         <aside className="issue-cover-col">
           {meta?.cover_image && (

@@ -180,6 +180,11 @@ def search(
         return {"items": rows(cur)}
 
 
+# ---- 安卓安装包下载（/download/caixin-app.apk）----
+DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/app/download")
+if os.path.isdir(DOWNLOAD_DIR):
+    app.mount("/download", StaticFiles(directory=DOWNLOAD_DIR), name="download")
+
 # ---- 静态站点（SPA）----
 if os.path.isdir(STATIC_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(STATIC_DIR, "assets")), name="assets")
