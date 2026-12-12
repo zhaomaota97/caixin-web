@@ -82,13 +82,18 @@ export default function SearchPage() {
 
   // 滚动加载更多
   useEffect(() => {
+    let lastRun = 0
     const onScroll = () => {
       if (loadingRef.current || !hasMore || !query) return
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 500) {
+      if (document.body.offsetHeight <= window.innerHeight + 200) return
+      const now = Date.now()
+      if (now - lastRun < 600) return
+      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 400) {
+        lastRun = now
         doSearch(query, offsetRef.current, reqIdRef.current)
       }
     }
-    window.addEventListener('scroll', onScroll)
+    window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   })
 

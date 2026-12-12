@@ -84,13 +84,20 @@ export default function HomePage() {
     }
   }
 
-  // 滚动到底部自动加载
+  // 滚动到底部自动加载（加节流 + 必须真的能滚动，避免内容不足一屏时疯狂请求）
   useEffect(() => {
+    let lastRun = 0
     const onScroll = () => {
       if (loadingRef.current || !hasMore) return
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) loadMore()
+      if (document.body.offsetHeight <= window.innerHeight + 200) return
+      const now = Date.now()
+      if (now - lastRun < 600) return
+      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 400) {
+        lastRun = now
+        loadMore()
+      }
     }
-    window.addEventListener('scroll', onScroll)
+    window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   })
 
