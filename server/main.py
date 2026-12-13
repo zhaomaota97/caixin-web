@@ -43,12 +43,48 @@ app = FastAPI(title="caixin-web", docs_url=None, redoc_url=None, openapi_url=Non
 _jwks = PyJWKClient(ISSUER.rstrip("/") + "/jwks", cache_keys=True)
 
 
+# 不透明 token 的校验结果缓存（token -> (claims, 过期时间)）
+_opaque_cache: dict[str, tuple[dict[str, Any], float]] = {}
+_OPAQUE_TTL = 300.0
+
+
+def _verify_opaque(token: str) -> dict[str, Any]:
+    """不透明 token 交给 Logto 的 userinfo 端点校验（App 用 Experience API 登录拿到的就是这种）。"""
+    now = time.time()
+    cached = _opaque_cache.get(token)
+    if cached and cached[1] > now:
+        return cached[0]
+
+    resp = requests.get(
+        ISSUER.rstrip("/") + "/me",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=10,
+    )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="token 已失效")
+    info = resp.json()
+    claims = {
+        "sub": info.get("sub"),
+        "username": info.get("username") or info.get("preferred_username"),
+        "name": info.get("name"),
+        "via": "userinfo",
+    }
+    if len(_opaque_cache) > 500:
+        _opaque_cache.clear()
+    _opaque_cache[token] = (claims, now + _OPAQUE_TTL)
+    return claims
+
+
 def verify_token(request: Request) -> dict[str, Any]:
-    """校验 Bearer token：签名、issuer、audience、过期时间。不校验角色。"""
+    """校验 Bearer token：JWT 走 JWKS；不透明 token 走 userinfo。不校验角色。"""
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="需要登录")
     token = header[7:].strip()
+
+    if token.count(".") != 2:
+        return _verify_opaque(token)
+
     try:
         signing_key = _jwks.get_signing_key_from_jwt(token)
         return jwt.decode(
