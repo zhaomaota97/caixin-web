@@ -411,6 +411,7 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 
   /* —— 期刊详情 —— */
   .issue-detail { gap: 18px; }
+  .issue-detail > div > h2:not([class]) { font-size: 19px !important; }
   .issue-cover-col { max-width: 190px; }
   .issue-cover-col .big-cover { margin-bottom: 16px; }
   .issue-cover-col .meta-issue { font-size: 19px; }
