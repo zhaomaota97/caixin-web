@@ -19,5 +19,5 @@ jobs:
       transport: ssh # 不经 ACR：构建后直接传到服务器
       use_env_file: true # 读取 /srv/stack/caixin-web/.env
       data_network: true # 接入 data 网络，连 platform-postgres
-    compress: true
+      compress: true
     secrets: inherit
