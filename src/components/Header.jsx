@@ -89,7 +89,7 @@ export default function Header() {
 
         <a className="download-btn" href={APP_DOWNLOAD_URL} title="下载看财新 App（Android）">
           <IconDownload size={15} />
-          <span>下载 App</span>
+          <span className="download-label">下载 App</span>
         </a>
 
         <button className="theme-btn" onClick={() => setModal(true)} title="切换主题" aria-label="切换主题">
@@ -104,7 +104,9 @@ export default function Header() {
             {(account && [...account][0]?.toUpperCase()) || '·'}
           </button>
         ) : (
-          <button className="login-btn" onClick={onAccountClick}>登录 / 注册</button>
+          <button className="login-btn" onClick={onAccountClick}>
+            登录<span className="login-suffix">&nbsp;/&nbsp;注册</span>
+          </button>
         )}
       </div>
 

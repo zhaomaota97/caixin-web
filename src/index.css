@@ -351,9 +351,111 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 }
 
 /* ============ 响应式 ============ */
+/* 平板 */
 @media (max-width: 860px) {
   .issue-detail { grid-template-columns: 1fr; gap: 24px; }
   .issue-cover-col { position: static; max-width: 260px; margin: 0 auto; }
   .header-nav { display: none; }
-  .header-search { max-width: none; }
+  .header-search { max-width: none; min-width: 0; }
+  .header-inner { gap: 14px; }
+}
+
+/* 手机：顶栏收紧、首页双列、正文排版按屏幕重排 */
+@media (max-width: 640px) {
+  /* —— 顶栏：防止横向溢出（搜索框可收缩，按钮只留图标） —— */
+  .header-inner {
+    height: 56px; padding: 0 12px; gap: 10px;
+  }
+  .header-inner > * { min-width: 0; }
+  .logo { gap: 8px; }
+  .logo-mark { width: 32px; height: 32px; border-radius: 8px; font-size: 20px; }
+  .logo-text b { font-size: 16px; letter-spacing: 0.5px; }
+  .logo-text span { display: none; }
+  .header-search input { height: 34px; font-size: 13.5px; padding: 0 34px 0 12px; }
+  .header-search .search-ico { right: 10px; }
+  .download-btn { height: 34px; padding: 0 10px; font-size: 12.5px; gap: 0; }
+  .download-btn .download-label { display: none; }
+  .theme-btn { width: 34px; height: 34px; font-size: 17px; }
+  .login-btn { height: 34px; padding: 0 12px; font-size: 13px; }
+  .login-btn .login-suffix { display: none; }
+  .account-avatar { width: 34px; height: 34px; font-size: 14px; }
+
+  /* —— 主体容器 —— */
+  .page { padding: 18px 12px 48px; }
+
+  /* —— 年份 tabs：横向滚动但不显示滚动条 —— */
+  .year-tabs {
+    gap: 16px; padding: 4px 0 12px; margin-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .year-tabs::-webkit-scrollbar { display: none; }
+  .year-tabs button { font-size: 15px; }
+  .year-tabs button.active { font-size: 19px; }
+
+  /* —— 首页：两列封面 —— */
+  .issue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .issue-cover-wrap { border-radius: 6px; }
+  .issue-date { margin-top: 8px; font-size: 12px; }
+  .new-badge { top: 6px; right: 6px; font-size: 10px; padding: 2px 5px; letter-spacing: 0.2px; }
+  .load-more-zone { padding: 20px 0; }
+  .btn-load { padding: 9px 22px; font-size: 13.5px; }
+
+  /* —— 搜索结果 —— */
+  .search-overlay { inset: 56px 0 0; }
+  .search-overlay-inner { padding: 14px 14px 60px; }
+  .search-row { padding: 14px 2px; }
+  .search-row .s-title { font-size: 16px; }
+  .search-row .s-sub { font-size: 13px; }
+  .search-row .s-summary { font-size: 13.5px; -webkit-line-clamp: 3; }
+  .history-chip { padding: 6px 13px; font-size: 13px; }
+
+  /* —— 期刊详情 —— */
+  .issue-detail { gap: 18px; }
+  .issue-cover-col { max-width: 190px; }
+  .issue-cover-col .big-cover { margin-bottom: 16px; }
+  .issue-cover-col .meta-issue { font-size: 19px; }
+  .issue-cover-col .meta-date { font-size: 13px; }
+  .back-link { margin-bottom: 14px; font-size: 13.5px; }
+  .toc-section { margin-bottom: 26px; }
+  .toc-head { padding-bottom: 8px; }
+  .toc-head h3 { font-size: 18px; }
+  .toc-item { padding: 13px 4px; }
+  .toc-item .t-title { font-size: 16.5px; line-height: 1.5; }
+  .toc-item .t-summary { font-size: 13.5px; line-height: 1.6; }
+
+  /* —— 文章页 —— */
+  .article-shell { min-height: calc(100vh - 56px); }
+  .article-wrap { padding: 20px 16px 88px; }
+  .article-back { margin-bottom: 16px; font-size: 13.5px; }
+  .article-wrap h1.art-title { font-size: 23px; line-height: 1.42; margin-bottom: 12px; }
+  .art-meta { padding-bottom: 14px; margin-bottom: 20px; gap: 6px; }
+  .art-author { font-size: 13px; letter-spacing: 0.5px; }
+  .art-summary {
+    margin: 12px 0 26px; padding-left: 12px;
+    font-size: 15.5px; line-height: 1.75;
+  }
+  .article-content { font-size: 17px; line-height: 1.85; letter-spacing: 0.2px; }
+  .article-content p { margin-bottom: 1.5em; }
+  .article-content h2, .article-content h3 { font-size: 19px; margin: 1.8em 0 0.9em; }
+  .article-content .chapterMarker_common { font-size: 19px; margin: 1.8em 0 0.9em; }
+  .article-content blockquote { margin: 1.8em 0; padding: 12px 14px; }
+  .article-content blockquote p { font-size: 15.5px; }
+  .article-content .importPart { padding: 16px 16px 16px 20px; margin-bottom: 24px; }
+  .article-content .importPart::before { font-size: 44px; left: 8px; }
+  .article-content .articleIncText { font-size: 14.5px; }
+  .article-content .img-wrapper { min-height: 160px; margin: 20px auto 10px; border-radius: 6px; }
+  .article-content .article_img_talk, .article-content .imageText { font-size: 12.5px; margin: 6px 0 24px; }
+  .article-content img { border-radius: 6px; }
+  .find-bar { top: 56px; padding: 8px 12px; gap: 6px; }
+  .find-bar input { height: 34px; font-size: 14px; padding: 0 10px; }
+  .find-count { min-width: 48px; font-size: 12px; }
+  .find-bar .nav-btn { width: 30px; height: 30px; font-size: 16px; }
+  .find-bar .close-btn { font-size: 20px; padding: 0 2px; }
+
+  /* —— 页脚 / 弹窗 —— */
+  .footer { padding: 20px 14px; margin-top: 28px; font-size: 12px; line-height: 1.8; }
+  .modal-box { width: calc(100vw - 40px); max-width: 340px; padding: 20px; }
+  .modal-box h4 { font-size: 16.5px; margin-bottom: 14px; }
+  .theme-row { padding: 11px 12px; gap: 12px; }
+  .theme-row .label { font-size: 15px; }
 }
