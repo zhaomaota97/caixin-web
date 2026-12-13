@@ -360,6 +360,15 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
   .header-inner { gap: 14px; }
 }
 
+/* 平板：正文行宽收窄，字号介于手机与桌面之间 */
+@media (max-width: 860px) and (min-width: 641px) {
+  .article-wrap { padding: 30px 26px 110px; }
+  .article-wrap h1.art-title { font-size: 27px; }
+  .article-content { font-size: 17.5px; line-height: 1.9; }
+  .art-summary { font-size: 16px; }
+  .find-bar { padding: 10px 26px; }
+}
+
 /* 手机：顶栏收紧、首页双列、正文排版按屏幕重排 */
 @media (max-width: 640px) {
   /* —— 顶栏：防止横向溢出（搜索框可收缩，按钮只留图标） —— */
