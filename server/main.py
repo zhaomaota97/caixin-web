@@ -25,6 +25,14 @@ from fastapi.staticfiles import StaticFiles
 from jwt import PyJWKClient
 import jwt
 
+from logto_flow import (  # noqa: E402
+    LogtoError,
+    login_with_password,
+    refresh_tokens,
+    send_sms_code,
+    verify_sms_code,
+)
+
 DATABASE_URL = os.environ["DATABASE_URL"]
 ISSUER = os.environ.get("LOGTO_ISSUER", "https://auth.focus.beer/oidc")
 AUDIENCE = os.environ.get("LOGTO_AUDIENCE", "https://caixin.focus.beer/api")
@@ -86,6 +94,63 @@ def rows(cur) -> list[dict[str, Any]]:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"ok": "true"}
+
+
+
+
+# ---- App 登录（Logto Experience API，自带 UI）----
+from pydantic import BaseModel  # noqa: E402
+
+
+class SmsSendIn(BaseModel):
+    phone: str
+
+
+class SmsVerifyIn(BaseModel):
+    flowId: str
+    code: str
+
+
+class PasswordIn(BaseModel):
+    identifier: str
+    password: str
+    identifierType: str = "username"
+
+
+class RefreshIn(BaseModel):
+    refreshToken: str
+
+
+@app.post("/api/auth/sms/send")
+def api_sms_send(payload: SmsSendIn):
+    try:
+        return send_sms_code(payload.phone)
+    except LogtoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/auth/sms/verify")
+def api_sms_verify(payload: SmsVerifyIn):
+    try:
+        return verify_sms_code(payload.flowId, payload.code)
+    except LogtoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/auth/password/login")
+def api_password_login(payload: PasswordIn):
+    try:
+        return login_with_password(payload.identifier, payload.password, payload.identifierType)
+    except LogtoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/auth/refresh")
+def api_refresh(payload: RefreshIn):
+    try:
+        return refresh_tokens(payload.refreshToken)
+    except LogtoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @app.get("/api/issues")
