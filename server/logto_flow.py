@@ -246,6 +246,7 @@ def login_with_password(identifier: str, password: str, identifier_type: str = "
         raise LogtoError(message or f"登录失败: {resp.status_code}")
 
     flow["verification_id"] = data.get("verificationId") or data.get("id")
+    flow["needs_identification"] = True
     if not flow["verification_id"]:
         with _lock:
             _flows.pop(flow_id, None)
@@ -263,49 +264,24 @@ def login_with_password(identifier: str, password: str, identifier_type: str = "
 def _submit_and_exchange(flow: dict) -> dict:
     session: requests.Session = flow["session"]
 
-    def do_submit():
-        return _call(
+    # 密码登录：submit 前必须先把 verificationId 交给 identification，
+    # 否则 submit 会报 session.identifier_not_found。
+    if flow.get("needs_identification"):
+        ident_resp = _call(
             session,
-            f"{LOGTO}/api/experience/submit",
+            f"{LOGTO}/api/experience/identification",
             method="POST",
             body={"verificationId": flow["verification_id"]},
         )
+        if ident_resp.status_code >= 400:
+            raise LogtoError(_json(ident_resp).get("message") or "识别账号失败")
 
-    resp = do_submit()
-    data = _json(resp)
-
-    if resp.status_code >= 400 or not data.get("redirectTo"):
-        needs_register = data.get("code") == "user.user_not_exist" or (
-            isinstance(data.get("interactions"), list) and "Register" in data["interactions"]
-        )
-        if needs_register:
-            ev = _call(
-                session,
-                f"{LOGTO}/api/experience/interaction-event",
-                method="PUT",
-                body={"interactionEvent": "Register"},
-            )
-            if ev.status_code >= 400:
-                raise LogtoError(_json(ev).get("message") or "注册流程初始化失败")
-
-            profile = _call(
-                session,
-                f"{LOGTO}/api/experience/profile",
-                method="POST",
-                body={"username": (flow.get("identifier") or {}).get("value") or str(uuid.uuid4())[:8]},
-            )
-            if profile.status_code >= 400:
-                raise LogtoError(_json(profile).get("message") or "创建账号失败")
-
-            resp = do_submit()
-            data = _json(resp)
-
-    if resp.status_code >= 400 or not data.get("redirectTo"):
+    submit_resp = _call(session, f"{LOGTO}/api/experience/submit", method="POST", body={})
+    data = _json(submit_resp)
+    if submit_resp.status_code >= 400 or not data.get("redirectTo"):
         raise LogtoError(data.get("message") or "登录未完成")
 
-    from urllib.parse import parse_qs, urlparse
-
-    code = (parse_qs(urlparse(data["redirectTo"]).query).get("code") or [None])[0]
+    code = _resolve_code(session, data["redirectTo"])
     if not code:
         raise LogtoError("未拿到授权码")
 
@@ -325,6 +301,41 @@ def _submit_and_exchange(flow: dict) -> dict:
     if token_res.status_code >= 400 or not tokens.get("access_token"):
         raise LogtoError(tokens.get("error_description") or tokens.get("error") or "换取 token 失败")
     return tokens
+
+
+def _resolve_code(session: requests.Session, redirect_to: str) -> str | None:
+    """跟随 Logto 的重定向链拿到 authorization code。
+
+    submit 之后可能还会经过 /consent（第一方应用首次授权 API resource），
+    需要调 /api/interaction/consent 表示同意，才会继续跳回我们的 callback。
+    """
+    from urllib.parse import parse_qs, urlparse
+
+    current = redirect_to
+    for _ in range(8):
+        resp = session.get(current, allow_redirects=False, timeout=_TIMEOUT)
+        location = resp.headers.get("location") or ""
+        if not location:
+            return None
+        code = (parse_qs(urlparse(location).query).get("code") or [None])[0]
+        if code:
+            return code
+        if "/consent" in location:
+            consent = _call(
+                session,
+                f"{LOGTO}/api/interaction/consent",
+                method="POST",
+                body={},
+            )
+            if consent.status_code >= 400:
+                raise LogtoError(_json(consent).get("message") or "授权确认失败")
+            current = _json(consent).get("redirectTo") or ""
+            if not current:
+                return None
+            continue
+        current = location if location.startswith("http") else f"{LOGTO}{location}"
+    return None
+
 
 
 def refresh_tokens(refresh_token: str) -> dict:
