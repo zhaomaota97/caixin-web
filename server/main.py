@@ -263,19 +263,39 @@ def get_article(article_id: str, conn=Depends(db), _claims: dict = Depends(verif
 def list_news(
     page: int = Query(0, ge=0),
     page_size: int = Query(20, ge=1, le=100),
+    channel: str | None = Query(None, max_length=20),
     conn=Depends(db),
     _claims: dict = Depends(verify_token),
 ):
-    """财新新闻（财新网要闻）列表。数据由 crawler 写入 news 表。"""
+    """财新新闻列表。数据由 crawler 写入 news 表；channel 为空表示全部频道。"""
+    where = "where source = %s" if channel else ""
+    params: list[Any] = [channel] if channel else []
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             select id, title, summary, author, source, publish_date, url, cover_image
             from news
+            {where}
             order by publish_date desc nulls last, created_at desc
             limit %s offset %s
             """,
-            (page_size, page * page_size),
+            params + [page_size, page * page_size],
+        )
+        return {"items": rows(cur)}
+
+
+@app.get("/api/news/channels")
+def list_news_channels(conn=Depends(db), _claims: dict = Depends(verify_token)):
+    """新闻频道列表（App 顶部分类 tab 用）。按条数倒序，保证常用频道在前。"""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select source, count(*)::int as total, max(publish_date) as latest
+            from news
+            where source is not null and source <> ''
+            group by source
+            order by total desc, source
+            """
         )
         return {"items": rows(cur)}
 
