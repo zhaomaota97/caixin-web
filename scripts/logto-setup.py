@@ -10,7 +10,7 @@ TOKEN_URL = "https://admin.auth.focus.beer/oidc/token"
 API = "https://auth.focus.beer/api"
 RESOURCE = "https://default.logto.app/api"
 CID = "m-default"
-SECRET = "VMCoraQlzByz64snpPGiTLdLBV75YFsA"
+SECRET = os.environ["LOGTO_M_DEFAULT_SECRET"]   # 从环境变量取，勿写死（会进公开仓库）
 
 API_INDICATOR = "https://caixin.focus.beer/api"
 APP_NAME = "caixin-web"
