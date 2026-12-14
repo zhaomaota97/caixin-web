@@ -150,14 +150,22 @@ def _pick(flow_id: str) -> dict:
 
 
 def normalize_phone(raw: str) -> str:
-    """这个 Logto 租户只接受裸号码（CN 是 11 位，带 +86 会被正则拒）。"""
+    """规整成 Logto 认的形式。
+
+    注意两个坑（都是实测出来的）：
+    - 带 `+` 会被 Logto 的 Zod 正则拒掉（guard.invalid_input）
+    - Logto 里用户的 primary_phone 存的是 `86` + 11 位（如 8618772851729），
+      用裸 11 位去发码虽然是 200，但 submit 会报「识别不到账号」
+    """
     s = re.sub(r"[\s-]", "", raw or "")
-    if re.fullmatch(r"1\d{10}", s):
-        return s
     m = re.fullmatch(r"\+?86(1\d{10})", s)
     if m:
-        return m.group(1)
+        return "86" + m.group(1)
+    if re.fullmatch(r"1\d{10}", s):
+        return "86" + s
     if re.fullmatch(r"\+\d{6,15}", s):
+        return s.lstrip("+")
+    if re.fullmatch(r"\d{6,15}", s):
         return s
     raise LogtoError("手机号格式不正确")
 
