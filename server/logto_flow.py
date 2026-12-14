@@ -38,6 +38,24 @@ _flows: dict[str, dict] = {}
 _lock = threading.Lock()
 
 
+
+
+def _friendly(message: str | None) -> str:
+    """把 Logto 的英文错误翻译成能直接展示给用户的中文。"""
+    text = str(message or "").strip()
+    if not text:
+        return ""
+    lowered = text.lower()
+    if "identifier not found" in lowered or "identifier_not_found" in lowered:
+        return "登录信息已失效，请重新获取验证码"
+    if "incorrect account or password" in lowered or "invalid_credentials" in lowered:
+        return "账号或密码不正确"
+    if "verification code" in lowered and ("expired" in lowered or "invalid" in lowered):
+        return "验证码不正确或已过期"
+    if "session not found" in lowered or "session_not_found" in lowered:
+        return "登录会话已过期，请重新操作"
+    return ""
+
 class LogtoError(Exception):
     """可直接展示给用户的登录错误。"""
 
@@ -209,7 +227,7 @@ def verify_sms_code(flow_id: str, code: str) -> dict:
         },
     )
     if resp.status_code >= 400:
-        raise LogtoError(_json(resp).get("message") or "验证码不正确或已过期")
+        raise LogtoError(_friendly(_json(resp).get("message")) or "验证码不正确或已过期")
 
     tokens = _submit_and_exchange(flow)
     with _lock:
@@ -241,6 +259,9 @@ def login_with_password(identifier: str, password: str, identifier_type: str = "
         with _lock:
             _flows.pop(flow_id, None)
         message = str(data.get("message") or "")
+        friendly = _friendly(message)
+        if friendly:
+            raise LogtoError(friendly)
         if re.search(r"invalid|incorrect|wrong|not.?match", message, re.I):
             raise LogtoError("账号或密码不正确")
         raise LogtoError(message or f"登录失败: {resp.status_code}")
@@ -264,22 +285,21 @@ def login_with_password(identifier: str, password: str, identifier_type: str = "
 def _submit_and_exchange(flow: dict) -> dict:
     session: requests.Session = flow["session"]
 
-    # 密码登录：submit 前必须先把 verificationId 交给 identification，
+    # submit 前必须把 verificationId 交给 identification（验证码和密码两条路都需要），
     # 否则 submit 会报 session.identifier_not_found。
-    if flow.get("needs_identification"):
-        ident_resp = _call(
-            session,
-            f"{LOGTO}/api/experience/identification",
-            method="POST",
-            body={"verificationId": flow["verification_id"]},
-        )
-        if ident_resp.status_code >= 400:
-            raise LogtoError(_json(ident_resp).get("message") or "识别账号失败")
+    ident_resp = _call(
+        session,
+        f"{LOGTO}/api/experience/identification",
+        method="POST",
+        body={"verificationId": flow["verification_id"]},
+    )
+    if ident_resp.status_code >= 400 and ident_resp.status_code != 409:
+        raise LogtoError(_friendly(_json(ident_resp).get("message")) or "识别账号失败")
 
     submit_resp = _call(session, f"{LOGTO}/api/experience/submit", method="POST", body={})
     data = _json(submit_resp)
     if submit_resp.status_code >= 400 or not data.get("redirectTo"):
-        raise LogtoError(data.get("message") or "登录未完成")
+        raise LogtoError(_friendly(data.get("message")) or data.get("message") or "登录未完成")
 
     code = _resolve_code(session, data["redirectTo"])
     if not code:
