@@ -54,6 +54,10 @@ def _friendly(message: str | None) -> str:
         return "验证码不正确或已过期"
     if "session not found" in lowered or "session_not_found" in lowered:
         return "登录会话已过期，请重新操作"
+    if "frequency" in lowered or "business_limit" in lowered or "freq" in lowered:
+        return "短信发送太频繁，请 1 分钟后再试"
+    if "connector" in lowered:
+        return "短信发送失败，请稍后重试"
     return ""
 
 class LogtoError(Exception):
@@ -197,7 +201,7 @@ def send_sms_code(raw_phone: str) -> dict:
         if not needs_register:
             with _lock:
                 _flows.pop(flow_id, None)
-            raise LogtoError(msg or f"发送验证码失败: {resp.status_code}")
+            raise LogtoError(_friendly(msg) or msg or f"发送验证码失败: {resp.status_code}")
 
         # 未注册手机号 → 走注册流程（注册后自动登录）
         with _lock:
@@ -209,7 +213,7 @@ def send_sms_code(raw_phone: str) -> dict:
         if resp.status_code >= 400:
             with _lock:
                 _flows.pop(flow_id, None)
-            raise LogtoError(data.get("message") or f"发送验证码失败: {resp.status_code}")
+            raise LogtoError(_friendly(data.get("message")) or data.get("message") or f"发送验证码失败: {resp.status_code}")
 
     flow["verification_id"] = data.get("verificationId") or data.get("id")
     if not flow["verification_id"]:
