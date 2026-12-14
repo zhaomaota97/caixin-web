@@ -2,6 +2,7 @@
 """为 caixin-web 建 Logto API resource + 应用（default 租户）。"""
 
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
