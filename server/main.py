@@ -259,6 +259,43 @@ def get_article(article_id: str, conn=Depends(db), _claims: dict = Depends(verif
     return data[0]
 
 
+@app.get("/api/news")
+def list_news(
+    page: int = Query(0, ge=0),
+    page_size: int = Query(20, ge=1, le=100),
+    conn=Depends(db),
+    _claims: dict = Depends(verify_token),
+):
+    """财新新闻（财新网要闻）列表。数据由 crawler 写入 news 表。"""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select id, title, summary, author, source, publish_date, url, cover_image
+            from news
+            order by publish_date desc nulls last, created_at desc
+            limit %s offset %s
+            """,
+            (page_size, page * page_size),
+        )
+        return {"items": rows(cur)}
+
+
+@app.get("/api/news/{news_id}")
+def get_news(news_id: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select id, title, summary, author, source, publish_date, url, cover_image, content_html
+            from news where id = %s
+            """,
+            (news_id,),
+        )
+        data = rows(cur)
+    if not data:
+        raise HTTPException(status_code=404, detail="新闻不存在")
+    return data[0]
+
+
 @app.get("/api/search")
 def search(
     q: str = Query(..., min_length=1, max_length=100),
