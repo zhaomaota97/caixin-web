@@ -264,12 +264,20 @@ def list_news(
     page: int = Query(0, ge=0),
     page_size: int = Query(20, ge=1, le=100),
     channel: str | None = Query(None, max_length=20),
+    q: str | None = Query(None, max_length=50),
     conn=Depends(db),
     _claims: dict = Depends(verify_token),
 ):
-    """财新新闻列表。数据由 crawler 写入 news 表；channel 为空表示全部频道。"""
-    where = "where source = %s" if channel else ""
-    params: list[Any] = [channel] if channel else []
+    """财新新闻列表。channel 为空表示全部频道；q 按标题/摘要模糊搜索。"""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if channel:
+        clauses.append("source = %s")
+        params.append(channel)
+    if q:
+        clauses.append("(title ilike %s or summary ilike %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    where = ("where " + " and ".join(clauses)) if clauses else ""
     with conn.cursor() as cur:
         cur.execute(
             f"""
