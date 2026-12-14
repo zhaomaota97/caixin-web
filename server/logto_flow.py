@@ -116,6 +116,10 @@ def _start_flow(interaction_event: str = "SignIn") -> tuple[str, dict]:
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "resource": API_RESOURCE,
+        # 必须带 prompt=consent：否则 Logto 会静默剥掉 offline_access，
+        # 导致拿不到 refresh_token（token 只能用 1 小时就要重新登录）。
+        # 同意页本身由 _resolve_code 里的 /api/interaction/consent 自动通过，用户看不到。
+        "prompt": "consent",
     }
     auth_res = session.get(auth_url, params=params, allow_redirects=False, timeout=_TIMEOUT)
     if auth_res.status_code not in (200, 302, 303):
