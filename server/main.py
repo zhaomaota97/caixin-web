@@ -13,6 +13,8 @@
 
 import os
 import time
+import threading
+from collections import deque
 from datetime import datetime
 from typing import Any
 from contextlib import asynccontextmanager
@@ -107,6 +109,29 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 # 一台设备超过这么久没动静就算下线（可重新占用名额）
 DEVICE_TTL_DAYS = int(os.environ.get("DEVICE_TTL_DAYS", "30"))
+
+# ---- 反爬/防刷参数 ----
+RATE_WINDOW = 60.0  # 统计窗口（秒）
+RATE_PER_IP = int(os.environ.get("RATE_PER_IP", "120"))  # 每 IP 每分钟请求数
+RATE_PER_USER = int(os.environ.get("RATE_PER_USER", "90"))  # 每账号每分钟请求数
+HARD_BAN_SECONDS = int(os.environ.get("HARD_BAN_SECONDS", "900"))  # 触发封禁时长
+BAD_UA_MARKERS = (
+    "scrapy",
+    "python-requests",
+    "aiohttp",
+    "go-http-client",
+    "headlesschrome",
+    "puppeteer",
+    "playwright",
+    "selenium",
+    "wget",
+)
+
+_rate_lock = threading.Lock()
+_ip_hits: dict[str, deque] = {}
+_user_hits: dict[str, deque] = {}
+_banned_until: dict[str, float] = {}
+_trap_hits: dict[str, int] = {}
 
 
 @asynccontextmanager
@@ -217,6 +242,96 @@ def rows(cur) -> list[dict[str, Any]]:
     return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
+# ---- 反爬 / 防刷 ----
+
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for") or ""
+    if xff:
+        return xff.split(",")[0].strip()
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_hit(table: dict[str, deque], key: str, now: float, limit: int) -> int:
+    """记一次请求，返回窗口内的次数（调用方需已持锁）。"""
+    dq = table.get(key)
+    if dq is None:
+        dq = deque()
+        table[key] = dq
+    while dq and now - dq[0] > RATE_WINDOW:
+        dq.popleft()
+    dq.append(now)
+    return len(dq)
+
+
+def _too_many(detail: str, retry: int) -> JSONResponse:
+    return JSONResponse(
+        {"detail": detail},
+        status_code=429,
+        headers={"Retry-After": str(max(1, retry))},
+    )
+
+
+@app.middleware("http")
+async def anti_scrape(request: Request, call_next):
+    """反爬中间件：IP 限速 + 封禁 + UA 粗筛 + 蜜罐。"""
+    path = request.url.path
+    if not path.startswith("/api/") or path in ("/api/health", "/api/auth/refresh"):
+        return await call_next(request)
+
+    ip = _client_ip(request)
+    now = time.time()
+    ua = (request.headers.get("user-agent") or "").lower()
+    authorized = bool(request.headers.get("authorization"))
+
+    with _rate_lock:
+        until = _banned_until.get(ip, 0.0)
+        if until > now:
+            return _too_many("请求过于频繁，IP 已被临时封禁", int(until - now))
+        # 蜜罐：正常用户永远不会请求这些路径
+        if path.startswith("/api/__trap") or path.startswith("/api/news/__trap"):
+            _trap_hits[ip] = _trap_hits.get(ip, 0) + 1
+            _banned_until[ip] = now + HARD_BAN_SECONDS
+            return JSONResponse({"detail": "拒绝访问"}, status_code=403)
+        # UA 粗筛：未带 token 且像脚本 → 直接 403
+        if not authorized and any(m in ua for m in BAD_UA_MARKERS):
+            _banned_until[ip] = now + 600
+            return JSONResponse({"detail": "拒绝访问"}, status_code=403)
+        hits = _rate_hit(_ip_hits, ip, now, RATE_PER_IP)
+        if hits > RATE_PER_IP:
+            _banned_until[ip] = now + HARD_BAN_SECONDS
+            return _too_many(
+                f"请求过于频繁（每分钟上限 {RATE_PER_IP} 次），已暂停访问 {HARD_BAN_SECONDS // 60} 分钟",
+                HARD_BAN_SECONDS,
+            )
+        # 简单清理，避免字典无限增长
+        if len(_ip_hits) > 5000:
+            stale = [k for k, v in _ip_hits.items() if not v or now - v[-1] > 300]
+            for k in stale[:2000]:
+                _ip_hits.pop(k, None)
+            for k in list(_banned_until)[:500]:
+                if _banned_until[k] <= now:
+                    _banned_until.pop(k, None)
+
+    response = await call_next(request)
+    response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    return response
+
+
+def _check_user_rate(user_id: str) -> None:
+    """账号级限速：每个用户每分钟 RATE_PER_USER 次。"""
+    now = time.time()
+    with _rate_lock:
+        hits = _rate_hit(_user_hits, user_id, now, RATE_PER_USER)
+        if hits > RATE_PER_USER:
+            raise HTTPException(
+                status_code=429,
+                detail=f"请求过于频繁（每分钟上限 {RATE_PER_USER} 次），请稍后再试",
+            )
+
+
 # ---- 白名单（访问控制）----
 # 规则：任何登录用户第一次调接口时自动登记为 pending；已登记且 approved 才能读数据。
 # 管理员（ADMIN_USERNAMES）自动 admin + approved，可在 /admin 里审批新用户。
@@ -290,6 +405,7 @@ def require_member(request: Request, conn=Depends(db)) -> dict[str, Any]:
     """已登录 + 在白名单里（approved）。pending 用户拿到 403。"""
     claims = verify_token(request)
     member = ensure_member(conn, claims)
+    _check_user_rate(member["user_id"])
     if member.get("role") == "admin":
         return member
     if member.get("status") != "approved":
@@ -376,6 +492,20 @@ def require_admin(request: Request, conn=Depends(db)) -> dict[str, Any]:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"ok": "true"}
+
+
+@app.get("/robots.txt")
+def robots_txt():
+    return Response(
+        "User-agent: *\nDisallow: /\n",
+        media_type="text/plain",
+    )
+
+
+@app.get("/api/__trap")
+def trap():
+    """蜜罐：正常客户端不会请求这里，命中即由中间件封禁 IP。"""
+    raise HTTPException(status_code=403, detail="拒绝访问")
 
 
 # ---- 当前用户 & 白名单管理 ----
