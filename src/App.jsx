@@ -10,6 +10,7 @@ import NewsArticlePage from './pages/NewsArticlePage.jsx'
 import AdminPage from './pages/AdminPage.jsx'
 import { SignInCallback, useLogto, REDIRECT_URI } from './logto.jsx'
 import { useApi } from './api.js'
+import { RedeemForm, RedeemEntry } from './components/Redeem.jsx'
 
 export const MeContext = createContext({ me: null, canAccess: false, isAdmin: false, reload: () => {} })
 export const useMe = () => useContext(MeContext)
@@ -25,14 +26,17 @@ function validityText(me) {
   const s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   return d.getTime() < Date.now() ? ` · 已于 ${s} 到期` : ` · 有效期至 ${s}`
 }
-function PendingScreen({ me }) {
+function PendingScreen({ me, onRedeemed }) {
   return (
     <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center', padding: '0 24px' }}>
       <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 12 }}>账号待审批</div>
       <div style={{ color: 'var(--subText)', lineHeight: 1.8 }}>
         {me?.username ? `「${me.username}」` : '你的账号'}已登记，等待管理员开通「看财新」权限。
         <br />
-        开通后刷新本页即可进入。
+        已有激活码可直接在下面兑换开通。
+      </div>
+      <div style={{ marginTop: 20, display: 'flex', justifyContent: 'center' }}>
+        <RedeemForm onDone={onRedeemed} />
       </div>
     </div>
   )
@@ -94,6 +98,9 @@ export default function App() {
       <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center' }}>
         <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>无法进入看财新</div>
         <div style={{ color: 'var(--subText)', marginBottom: 16, lineHeight: 1.7 }}>{meError}</div>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+          <RedeemForm onDone={() => loadMe()} compact />
+        </div>
         <button className="btn-load" onClick={loadMe}>重试</button>
       </div>
     )
@@ -117,13 +124,18 @@ export default function App() {
           <Route path="*" element={<HomePage />} />
         </Routes>
       ) : (
-        <PendingScreen me={me} />
+        <PendingScreen me={me} onRedeemed={() => loadMe()} />
       )}
       <footer className="footer">
         看财新 · 财新周刊 + 每日新闻
         <br />
         数据来源于公开抓取，仅供个人学习研究
         <span className="footer-validity">{validityText(me)}</span>
+        {canAccess ? (
+          <span className="footer-redeem">
+            <RedeemEntry onDone={() => loadMe()} />
+          </span>
+        ) : null}
       </footer>
     </MeContext.Provider>
   )

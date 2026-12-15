@@ -29,6 +29,7 @@ function isExpired(m) {
 export default function AdminPage() {
   const api = useApi()
   const { me } = useMe()
+  const [view, setView] = useState('users') // users | codes
   const [members, setMembers] = useState([])
   const [counts, setCounts] = useState({})
   const [loading, setLoading] = useState(false)
@@ -120,6 +121,19 @@ export default function AdminPage() {
         </p>
       </div>
 
+      <div className="admin-switch">
+        <button className={view === 'users' ? 'active' : ''} onClick={() => setView('users')}>
+          用户与权限
+        </button>
+        <button className={view === 'codes' ? 'active' : ''} onClick={() => setView('codes')}>
+          激活码
+        </button>
+      </div>
+
+      {view === 'codes' ? (
+        <CodesPanel api={api} />
+      ) : (
+        <>
       <div className="admin-toolbar">
         <div className="year-tabs admin-tabs">
           {tabs.map((t) => (
@@ -242,6 +256,177 @@ export default function AdminPage() {
         })}
         {!members.length && !loading ? <div className="center-state">没有匹配的用户</div> : null}
       </div>
+        </>
+      )}
     </main>
+  )
+}
+
+/* ── 激活码管理 ── */
+const CODE_DURATIONS = [
+  { key: '1m', label: '1 个月' },
+  { key: '3m', label: '3 个月' },
+  { key: '6m', label: '6 个月' },
+  { key: '1y', label: '1 年' },
+]
+const CODE_STATUS = { active: '可用', used: '已用完', expired: '已过期', disabled: '已停用' }
+
+function CodesPanel({ api }) {
+  const [codes, setCodes] = useState([])
+  const [counts, setCounts] = useState({})
+  const [duration, setDuration] = useState('1m')
+  const [count, setCount] = useState(10)
+  const [maxUses, setMaxUses] = useState(1)
+  const [expiresInDays, setExpiresInDays] = useState(365)
+  const [note, setNote] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [created, setCreated] = useState([])
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState('')
+
+  const load = React.useCallback(async () => {
+    try {
+      const qs = filter ? `?status=${filter}` : ''
+      const data = await api(`/api/admin/codes${qs}`)
+      setCodes(data.items || [])
+      setCounts(data.counts || {})
+    } catch (e) {
+      setError(e.message || '加载失败')
+    }
+  }, [api, filter])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const generate = async (e) => {
+    e.preventDefault()
+    setCreating(true)
+    setError('')
+    setCreated([])
+    try {
+      const data = await api('/api/admin/codes', {
+        method: 'POST',
+        body: JSON.stringify({ count, duration, maxUses, expiresInDays, note: note || null }),
+      })
+      setCreated(data.codes || [])
+      await load()
+    } catch (e2) {
+      setError(e2.message || '生成失败')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const disable = async (raw, code) => {
+    if (!window.confirm(`停用激活码 ${code}？`)) return
+    try {
+      await api(`/api/admin/codes/${encodeURIComponent(raw)}/disable`, { method: 'POST' })
+      await load()
+    } catch (e) {
+      setError(e.message || '操作失败')
+    }
+  }
+
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {}
+  }
+
+  return (
+    <>
+      <form className="code-form" onSubmit={generate}>
+        <label>
+          时长
+          <select value={duration} onChange={(e) => setDuration(e.target.value)}>
+            {CODE_DURATIONS.map((d) => (
+              <option key={d.key} value={d.key}>{d.label}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          数量
+          <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+        </label>
+        <label>
+          每码可用次数
+          <input type="number" min={1} max={1000} value={maxUses} onChange={(e) => setMaxUses(Number(e.target.value))} />
+        </label>
+        <label>
+          码有效期（天）
+          <input
+            type="number"
+            min={0}
+            placeholder="留空=不过期"
+            value={expiresInDays ?? ''}
+            onChange={(e) => setExpiresInDays(e.target.value === '' ? null : Number(e.target.value))}
+          />
+        </label>
+        <label className="code-note">
+          备注
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：渠道 A 推广" />
+        </label>
+        <button className="btn-load" type="submit" disabled={creating}>
+          {creating ? '生成中…' : '生成激活码'}
+        </button>
+      </form>
+
+      {error ? <div className="admin-error">{error}</div> : null}
+
+      {created.length ? (
+        <div className="code-result">
+          <div className="code-result-head">
+            <b>刚生成的 {created.length} 个激活码</b>
+            <button onClick={() => copy(created.join('\n'))}>复制全部</button>
+          </div>
+          <pre>{created.join('\n')}</pre>
+        </div>
+      ) : null}
+
+      <div className="admin-toolbar">
+        <div className="year-tabs admin-tabs">
+          {[
+            { key: '', label: `全部 (${Object.values(counts).reduce((a, b) => a + b, 0)})` },
+            { key: 'active', label: `可用 (${counts.active || 0})` },
+            { key: 'used', label: `已用完 (${counts.used || 0})` },
+            { key: 'expired', label: `已过期 (${counts.expired || 0})` },
+            { key: 'disabled', label: `已停用 (${counts.disabled || 0})` },
+          ].map((t) => (
+            <button key={t.key} className={filter === t.key ? 'active' : ''} onClick={() => setFilter(t.key)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="admin-table code-table">
+        <div className="admin-row admin-row-head">
+          <span>激活码</span>
+          <span>时长</span>
+          <span>已用 / 总数</span>
+          <span>码有效期</span>
+          <span>状态</span>
+          <span>兑换人</span>
+          <span>操作</span>
+        </div>
+        {codes.map((c) => (
+          <div className="admin-row" key={c.raw}>
+            <span className="code-text" onClick={() => copy(c.code)} title="点击复制">{c.code}</span>
+            <span>{CODE_DURATIONS.find((d) => d.key === c.duration)?.label || c.duration}</span>
+            <span>{c.usedCount} / {c.maxUses}</span>
+            <span className="admin-date">
+              {c.codeExpiresAt ? `至 ${String(c.codeExpiresAt).slice(0, 10)}` : '不过期'}
+            </span>
+            <span><span className={`admin-badge ${c.status === 'active' ? 'approved' : 'blocked'}`}>{CODE_STATUS[c.status] || c.status}</span></span>
+            <span className="admin-date">{c.redeemedBy || '—'}</span>
+            <span className="admin-actions">
+              <button disabled={c.status === 'disabled'} onClick={() => disable(c.raw, c.code)}>停用</button>
+            </span>
+          </div>
+        ))}
+        {!codes.length ? <div className="center-state">还没有激活码</div> : null}
+      </div>
+    </>
   )
 }

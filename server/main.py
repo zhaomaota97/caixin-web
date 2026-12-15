@@ -73,7 +73,37 @@ create table if not exists member_devices (
     primary key (user_id, device_id)
 );
 create index if not exists member_devices_seen_idx on member_devices (user_id, last_seen desc);
+
+create table if not exists activation_codes (
+    code            text primary key,
+    duration        text not null,                 -- 1m / 3m / 6m / 1y
+    max_uses        int  not null default 1,
+    used_count      int  not null default 0,
+    code_expires_at timestamptz,                   -- NULL = 激活码本身不过期
+    note            text,
+    created_by      text,
+    disabled        boolean not null default false,
+    created_at      timestamptz not null default now()
+);
+
+create table if not exists code_redemptions (
+    id            bigserial primary key,
+    code          text not null,
+    user_id       text not null,
+    redeemed_at   timestamptz not null default now(),
+    granted_until timestamptz
+);
+create unique index if not exists code_redemptions_once_idx on code_redemptions (code, user_id);
 """
+
+DURATION_INTERVALS = {
+    "1m": "1 month",
+    "3m": "3 months",
+    "6m": "6 months",
+    "1y": "1 year",
+}
+# 激活码字符集：去掉容易混的 0/O/1/I
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 # 一台设备超过这么久没动静就算下线（可重新占用名额）
 DEVICE_TTL_DAYS = int(os.environ.get("DEVICE_TTL_DAYS", "30"))
@@ -431,6 +461,77 @@ def api_clear_my_devices(request: Request, conn=Depends(db)):
     return {"removed": removed}
 
 
+# ---- 激活码：用户自助兑换，兑换后自动开通/续期 ----
+
+def _normalize_code(raw: str) -> str:
+    return "".join(ch for ch in (raw or "").upper() if ch.isalnum())
+
+
+def _format_code(raw: str) -> str:
+    """ABCDEFGHJK → ABCD-EFGH-JK（方便抄写）"""
+    raw = _normalize_code(raw)
+    return "-".join(raw[i : i + 4] for i in range(0, len(raw), 4))
+
+
+@app.post("/api/me/redeem")
+def api_redeem_code(
+    payload: dict,
+    request: Request,
+    conn=Depends(db),
+):
+    """兑换激活码：待审批/已到期/普通用户都能用；兑换后自动开通并顺延有效期。"""
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    code = _normalize_code(str(payload.get("code") or ""))
+    if not code:
+        raise HTTPException(status_code=400, detail="请输入激活码")
+
+    with conn.cursor() as cur:
+        cur.execute("select * from activation_codes where code = %s", (code,))
+        found = rows(cur)
+    if not found:
+        raise HTTPException(status_code=404, detail="激活码无效")
+    row = found[0]
+    if row["disabled"]:
+        raise HTTPException(status_code=400, detail="激活码已被停用")
+    if row["code_expires_at"] is not None and row["code_expires_at"] < datetime.now(row["code_expires_at"].tzinfo):
+        raise HTTPException(status_code=400, detail="激活码已过期")
+    if int(row["used_count"]) >= int(row["max_uses"]):
+        raise HTTPException(status_code=400, detail="激活码已被用完")
+
+    user_id = member["user_id"]
+    with conn.cursor() as cur:
+        cur.execute("select 1 from code_redemptions where code = %s and user_id = %s", (code, user_id))
+        if rows(cur):
+            raise HTTPException(status_code=400, detail="你已经兑换过这个激活码了")
+        interval = DURATION_INTERVALS.get(row["duration"])
+        if not interval:
+            raise HTTPException(status_code=400, detail="激活码配置有误，请联系管理员")
+        cur.execute(
+            """
+            update members set
+                status = 'approved',
+                apps = coalesce(apps, '{}'::jsonb) || '{"caixin": true}'::jsonb,
+                vip_until = greatest(coalesce(vip_until, now()), now()) + %s::interval,
+                updated_at = now()
+            where user_id = %s
+            returning vip_until
+            """,
+            (interval, user_id),
+        )
+        granted = rows(cur)[0]["vip_until"]
+        cur.execute(
+            "insert into code_redemptions (code, user_id, granted_until) values (%s, %s, %s)",
+            (code, user_id, granted),
+        )
+        cur.execute(
+            "update activation_codes set used_count = used_count + 1 where code = %s",
+            (code,),
+        )
+    conn.commit()
+    return {"ok": True, "validUntil": granted, "duration": row["duration"], "code": _format_code(code)}
+
+
 class MemberPatch(BaseModel):
     status: str | None = None  # approved | pending | blocked
     role: str | None = None  # admin | user
@@ -549,6 +650,130 @@ def admin_reset_devices(
         removed = cur.rowcount
     conn.commit()
     return {"removed": removed}
+
+
+# ---- 激活码管理（管理员）----
+
+class CodeCreateIn(BaseModel):
+    count: int = 1
+    duration: str = "1m"  # 1m / 3m / 6m / 1y
+    maxUses: int = 1
+    expiresInDays: int | None = 365  # 激活码本身的有效期（None = 不过期）
+    note: str | None = None
+
+
+def _code_status(row: dict[str, Any]) -> str:
+    if row["disabled"]:
+        return "disabled"
+    exp = row.get("code_expires_at")
+    if exp is not None and exp < datetime.now(exp.tzinfo):
+        return "expired"
+    if int(row["used_count"]) >= int(row["max_uses"]):
+        return "used"
+    return "active"
+
+
+@app.post("/api/admin/codes")
+def admin_create_codes(
+    payload: CodeCreateIn,
+    conn=Depends(db),
+    admin: dict = Depends(require_admin),
+):
+    """批量生成激活码（默认 1 个码 1 次、1 个月内可用）。"""
+    import secrets
+
+    if payload.duration not in DURATION_INTERVALS:
+        raise HTTPException(status_code=400, detail="duration 取值 1m/3m/6m/1y")
+    if not 1 <= payload.count <= 200:
+        raise HTTPException(status_code=400, detail="一次最多生成 200 个")
+    if not 1 <= payload.maxUses <= 1000:
+        raise HTTPException(status_code=400, detail="maxUses 取值 1~1000")
+    codes: list[str] = []
+    with conn.cursor() as cur:
+        for _ in range(payload.count):
+            for _try in range(20):
+                raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(12))
+                try:
+                    cur.execute(
+                        """
+                        insert into activation_codes
+                          (code, duration, max_uses, code_expires_at, note, created_by)
+                        values (%s, %s, %s,
+                                case when %s is null then null else now() + (%s || ' days')::interval end,
+                                %s, %s)
+                        """,
+                        (raw, payload.duration, payload.maxUses, payload.expiresInDays, payload.expiresInDays,
+                         payload.note, admin.get("username") or admin.get("user_id")),
+                    )
+                    codes.append(_format_code(raw))
+                    break
+                except psycopg2.errors.UniqueViolation:  # noqa: PERF203
+                    conn.rollback()
+                    continue
+    conn.commit()
+    return {"codes": codes, "duration": payload.duration, "maxUses": payload.maxUses}
+
+
+@app.get("/api/admin/codes")
+def admin_list_codes(
+    status: str | None = Query(None),
+    limit: int = Query(200, ge=1, le=1000),
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select c.*, (
+                select string_agg(coalesce(m.username, r.user_id), ', ' order by r.redeemed_at desc)
+                from code_redemptions r left join members m on m.user_id = r.user_id
+                where r.code = c.code
+            ) as redeemed_by
+            from activation_codes c
+            order by c.created_at desc
+            limit %s
+            """,
+            (limit,),
+        )
+        items = []
+        for r in rows(cur):
+            items.append(
+                {
+                    "code": _format_code(r["code"]),
+                    "raw": r["code"],
+                    "duration": r["duration"],
+                    "maxUses": r["max_uses"],
+                    "usedCount": r["used_count"],
+                    "codeExpiresAt": r["code_expires_at"],
+                    "note": r["note"],
+                    "createdBy": r["created_by"],
+                    "createdAt": r["created_at"],
+                    "status": _code_status(r),
+                    "redeemedBy": r["redeemed_by"],
+                }
+            )
+        if status:
+            items = [i for i in items if i["status"] == status]
+        counts: dict[str, int] = {}
+        for i in items:
+            counts[i["status"]] = counts.get(i["status"], 0) + 1
+    return {"items": items, "counts": counts}
+
+
+@app.post("/api/admin/codes/{code}/disable")
+def admin_disable_code(
+    code: str,
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    raw = _normalize_code(code)
+    with conn.cursor() as cur:
+        cur.execute("update activation_codes set disabled = true where code = %s returning code", (raw,))
+        done = rows(cur)
+    conn.commit()
+    if not done:
+        raise HTTPException(status_code=404, detail="激活码不存在")
+    return {"disabled": _format_code(raw)}
 
 
 @app.delete("/api/admin/members/{user_id}")

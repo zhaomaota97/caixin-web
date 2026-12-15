@@ -576,3 +576,56 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
   .admin-row-head { display: none; }
   .admin-date { display: none; }
 }
+/* ── 激活码兑换 / 管理 ── */
+.redeem { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: 460px; }
+.redeem input {
+  flex: 1; min-width: 220px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--cardBg); color: var(--text);
+  font-family: ui-monospace, monospace; letter-spacing: 1px; text-transform: uppercase;
+}
+.redeem button {
+  padding: 10px 18px; border-radius: 8px; border: none; cursor: pointer;
+  background: var(--brand); color: #fff; font-weight: 700;
+}
+.redeem button:disabled { opacity: .5; cursor: not-allowed; }
+.redeem-msg { width: 100%; font-size: 13px; text-align: center; }
+.redeem-msg.error { color: #d32f2f; }
+.redeem-msg.ok { color: #2ea043; }
+.redeem-hint { margin: 14px 0 0; font-size: 12.5px; color: var(--mutedText); line-height: 1.6; }
+.footer-redeem { display: block; margin-top: 6px; }
+.redeem-link {
+  background: none; border: none; cursor: pointer; font-size: 12.5px;
+  color: var(--mutedText); text-decoration: underline; text-underline-offset: 3px;
+}
+.redeem-link:hover { color: var(--text); }
+
+.admin-switch { display: flex; gap: 8px; margin-bottom: 18px; }
+.admin-switch button {
+  padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px;
+  border: 1px solid var(--border); background: var(--cardBg); color: var(--subText);
+}
+.admin-switch button.active { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+
+.code-form {
+  display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;
+  padding: 16px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;
+}
+.code-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--subText); }
+.code-form input, .code-form select {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--cardBg); color: var(--text); width: 120px;
+}
+.code-form .code-note input { width: 200px; }
+.code-result {
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px;
+  background: var(--cardBg);
+}
+.code-result-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.code-result-head button {
+  padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
+.code-result pre { margin: 0; font-size: 13px; line-height: 1.9; max-height: 220px; overflow: auto; }
+.code-table .admin-row { grid-template-columns: 1.6fr .8fr .8fr 1fr .7fr 1.3fr .6fr; }
+.code-text { font-family: ui-monospace, monospace; cursor: pointer; letter-spacing: .5px; }
+.code-text:hover { color: var(--brand); }
