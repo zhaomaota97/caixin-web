@@ -629,3 +629,52 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 .code-table .admin-row { grid-template-columns: 1.6fr .8fr .8fr 1fr .7fr 1.3fr .6fr; }
 .code-text { font-family: ui-monospace, monospace; cursor: pointer; letter-spacing: .5px; }
 .code-text:hover { color: var(--brand); }
+/* ── 顶栏 logo 图片 + 用户菜单 ── */
+.logo-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: block;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+.account-wrap { position: relative; flex-shrink: 0; }
+.account-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 236px;
+  background: var(--articleBg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  z-index: 60;
+}
+.account-menu-head {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.account-menu-head b { font-size: 15px; }
+.account-menu-head span { font-size: 12px; color: var(--mutedText); }
+.account-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 12px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text);
+}
+.account-menu-item:hover { background: var(--cardBg); }
+.account-menu-item.danger { color: #d32f2f; border-top: 1px solid var(--border); }
+@media (max-width: 640px) {
+  .logo-img { width: 30px; height: 30px; }
+  .account-menu { width: 210px; }
+}
