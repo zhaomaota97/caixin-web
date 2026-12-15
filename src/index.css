@@ -629,15 +629,7 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 .code-table .admin-row { grid-template-columns: 1.6fr .8fr .8fr 1fr .7fr 1.3fr .6fr; }
 .code-text { font-family: ui-monospace, monospace; cursor: pointer; letter-spacing: .5px; }
 .code-text:hover { color: var(--brand); }
-/* ── 顶栏 logo 图片 + 用户菜单 ── */
-.logo-img {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  display: block;
-  flex-shrink: 0;
-  object-fit: cover;
-}
+/* ── 顶栏用户菜单 ── */
 .account-wrap { position: relative; flex-shrink: 0; }
 .account-menu {
   position: absolute;
@@ -675,6 +667,5 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 .account-menu-item:hover { background: var(--cardBg); }
 .account-menu-item.danger { color: #d32f2f; border-top: 1px solid var(--border); }
 @media (max-width: 640px) {
-  .logo-img { width: 30px; height: 30px; }
   .account-menu { width: 210px; }
 }

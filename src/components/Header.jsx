@@ -5,7 +5,6 @@ import { useLogto, REDIRECT_URI, POST_LOGOUT_REDIRECT_URI } from '../logto.jsx'
 import { IconSearch, IconContrast, IconCheck, IconDownload } from './Icons.jsx'
 import { useMe } from '../App.jsx'
 import { RedeemForm } from './Redeem.jsx'
-import logoUrl from '../assets/logo.png'
 
 // 安卓安装包下载页挂在官网下
 const APP_DOWNLOAD_URL = 'https://focus.beer/app/caixin/'
@@ -90,7 +89,7 @@ export default function Header() {
     <header className="header">
       <div className="header-inner">
         <Link to="/" className="logo">
-          <img className="logo-img" src={logoUrl} alt="看财新" />
+          <div className="logo-mark">财</div>
           <div className="logo-text">
             <b>看财新</b>
             <span>CAIXIN WEEKLY</span>
