@@ -5,19 +5,20 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# 财新周刊网页版：单容器（FastAPI 托管前端 + /api），登录后才能访问
+# 走 focus-infra 的统一部署流水线（默认 transport=acr）：
+#   构建镜像 → 推阿里云 ACR → 服务器从 ACR 内网拉取 → Traefik 自动路由/续签证书 → 健康检查失败自动回滚
+# 不再用 docker save/scp（大陆访问 Docker Hub 被墙，ACR 是唯一稳定通道）
 jobs:
   deploy:
     uses: zhaomaota97/focus-infra/.github/workflows/deploy-app.yml@v2
     with:
       app: caixin-web
-      type: docker
       domain: caixin.focus.beer
+      type: docker
       port: 8080
       health_path: /api/health
-      memory_limit: 384m
-      transport: ssh # 不经 ACR：构建后直接传到服务器
-      use_env_file: true # 读取 /srv/stack/caixin-web/.env
-      data_network: true # 接入 data 网络，连 platform-postgres
+      data_network: true
+      use_env_file: true
       compress: true
+      memory_limit: 384m
     secrets: inherit
