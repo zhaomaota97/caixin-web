@@ -25,7 +25,7 @@ import psycopg2.pool
 import requests
 from pydantic import BaseModel
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jwt import PyJWKClient
 import jwt
