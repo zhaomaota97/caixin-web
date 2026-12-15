@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api.js'
+import { useAutoLoad } from '../useAutoLoad.js'
 
 const PAGE_SIZE = 20
 const FALLBACK_CHANNELS = [
@@ -133,20 +134,12 @@ export default function NewsPage() {
     }
   }
 
-  useEffect(() => {
-    let lastRun = 0
-    const onScroll = () => {
-      if (loadingRef.current || !hasMore) return
-      if (document.body.offsetHeight <= window.innerHeight + 200) return
-      const now = Date.now()
-      if (now - lastRun < 600) return
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 400) {
-        lastRun = now
-        loadMore()
-      }
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+  // 滚到底部自动加载（提前 1200px 预取，无按钮）
+  const sentinelRef = useAutoLoad({
+    hasMore,
+    loading,
+    onLoadMore: loadMore,
+    deps: [items.length, channel],
   })
 
   // 日期分组
@@ -186,17 +179,10 @@ export default function NewsPage() {
       </div>
 
       <div className="load-more-zone">
-        {loading ? (
-          <div className="spinner" />
-        ) : hasMore ? (
-          items.length > 0 && (
-            <button className="btn-load" onClick={loadMore}>
-              加载更多
-            </button>
-          )
-        ) : (
+        {loading ? <div className="spinner" /> : !hasMore ? (
           items.length > 0 && <span className="no-more">— 已加载全部 —</span>
-        )}
+        ) : null}
+        <div ref={sentinelRef} style={{ height: 1 }} />
       </div>
     </main>
   )

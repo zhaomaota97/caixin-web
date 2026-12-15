@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api.js'
+import { useAutoLoad } from '../useAutoLoad.js'
 
 const PAGE_SIZE = 18
 const YEARS = ['全部', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016', '2015', '2014']
@@ -84,21 +85,12 @@ export default function HomePage() {
     }
   }
 
-  // 滚动到底部自动加载（加节流 + 必须真的能滚动，避免内容不足一屏时疯狂请求）
-  useEffect(() => {
-    let lastRun = 0
-    const onScroll = () => {
-      if (loadingRef.current || !hasMore) return
-      if (document.body.offsetHeight <= window.innerHeight + 200) return
-      const now = Date.now()
-      if (now - lastRun < 600) return
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 400) {
-        lastRun = now
-        loadMore()
-      }
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+  // 滚到底部自动加载（提前 1200px 预取，无按钮、无滚动回调，和 App 一样顺）
+  const sentinelRef = useAutoLoad({
+    hasMore,
+    loading,
+    onLoadMore: loadMore,
+    deps: [issues.length, year],
   })
 
   return (
@@ -116,13 +108,10 @@ export default function HomePage() {
       </div>
 
       <div className="load-more-zone">
-        {loading ? (
-          <div className="spinner" />
-        ) : hasMore ? (
-          issues.length > 0 && <button className="btn-load" onClick={loadMore}>加载更多</button>
-        ) : (
+        {loading ? <div className="spinner" /> : !hasMore ? (
           issues.length > 0 && <span className="no-more">— 已加载全部 —</span>
-        )}
+        ) : null}
+        <div ref={sentinelRef} style={{ height: 1 }} />
       </div>
     </main>
   )
