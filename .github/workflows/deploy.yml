@@ -3,6 +3,12 @@ name: deploy
 on:
   push:
     branches: [main]
+    # 只改文档/素材时不重新部署
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/**'
+      - '*.png'
   workflow_dispatch:
 
 # 走 focus-infra 的统一部署流水线（默认 transport=acr）：
