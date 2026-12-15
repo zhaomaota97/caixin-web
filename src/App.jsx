@@ -1,24 +1,64 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState, createContext, useContext } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Header from './components/Header.jsx'
 import HomePage from './pages/HomePage.jsx'
 import SearchPage from './pages/SearchPage.jsx'
 import IssuePage from './pages/IssuePage.jsx'
 import ArticlePage from './pages/ArticlePage.jsx'
+import NewsPage from './pages/NewsPage.jsx'
+import NewsArticlePage from './pages/NewsArticlePage.jsx'
+import AdminPage from './pages/AdminPage.jsx'
 import { SignInCallback, useLogto, REDIRECT_URI } from './logto.jsx'
+import { useApi } from './api.js'
+
+export const MeContext = createContext({ me: null, canAccess: false, isAdmin: false, reload: () => {} })
+export const useMe = () => useContext(MeContext)
+
+function PendingScreen({ me }) {
+  return (
+    <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center', padding: '0 24px' }}>
+      <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 12 }}>账号待审批</div>
+      <div style={{ color: 'var(--subText)', lineHeight: 1.8 }}>
+        {me?.username ? `「${me.username}」` : '你的账号'}已登记，等待管理员开通「看财新」权限。
+        <br />
+        开通后刷新本页即可进入。
+      </div>
+    </div>
+  )
+}
 
 export default function App() {
   const { isAuthenticated, isLoading, signIn } = useLogto()
   const location = useLocation()
   const onCallback = location.pathname === '/callback'
+  const api = useApi()
 
-  // 一旦登录过就一直视为已登录：SDK 取 token 时 isAuthenticated 可能短暂抖动，
-  // 若跟着它 unmount 子路由，页面会反复重新挂载并重复请求（曾导致上百次 /api 调用）。
+  // 一旦登录过就一直视为已登录：SDK 只拿 token 时 isAuthenticated 可能短暂抖动
   const everAuthed = useRef(false)
   if (isAuthenticated) everAuthed.current = true
   const authed = isAuthenticated || everAuthed.current
 
-  // 未登录：强制跳转到 Logto 登录页，页面上什么都不渲染
+  const [me, setMe] = useState(null)
+  const [meState, setMeState] = useState('idle') // idle | loading | done | error
+
+  const loadMe = React.useCallback(async () => {
+    if (!authed) return
+    setMeState('loading')
+    try {
+      const data = await api('/api/me')
+      setMe(data)
+      setMeState('done')
+    } catch (e) {
+      setMe(null)
+      setMeState('error')
+    }
+  }, [api, authed])
+
+  useEffect(() => {
+    if (onCallback || isLoading || !authed) return
+    if (meState === 'idle') loadMe()
+  }, [onCallback, isLoading, authed, meState, loadMe])
+
   useEffect(() => {
     if (!onCallback && !isLoading && !authed) {
       signIn(REDIRECT_URI)
@@ -31,20 +71,44 @@ export default function App() {
     return <div className="center-state" style={{ minHeight: '60vh' }}>正在验证登录…</div>
   }
 
+  if (meState === 'loading' || meState === 'idle') {
+    return <div className="center-state" style={{ minHeight: '60vh' }}>正在校验访问权限…</div>
+  }
+
+  if (meState === 'error') {
+    return (
+      <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center' }}>
+        <div style={{ marginBottom: 12 }}>权限校验失败</div>
+        <button className="btn-load" onClick={loadMe}>重试</button>
+      </div>
+    )
+  }
+
+  const isAdmin = me?.role === 'admin'
+  const canAccess = !!me?.canAccess
+
   return (
-    <>
+    <MeContext.Provider value={{ me, canAccess, isAdmin, reload: loadMe }}>
       <Header />
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/issue/:cwNum" element={<IssuePage />} />
-        <Route path="/article/:articleId" element={<ArticlePage />} />
-        <Route path="*" element={<HomePage />} />
-      </Routes>
+      {canAccess ? (
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/news" element={<NewsPage />} />
+          <Route path="/news/:newsId" element={<NewsArticlePage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/issue/:cwNum" element={<IssuePage />} />
+          <Route path="/article/:articleId" element={<ArticlePage />} />
+          {isAdmin && <Route path="/admin" element={<AdminPage />} />}
+          <Route path="*" element={<HomePage />} />
+        </Routes>
+      ) : (
+        <PendingScreen me={me} />
+      )}
       <footer className="footer">
-        财新周刊网页版 · 共 815 期 · 约 28,000 篇深度报道<br />
-        数据来源于公开抓取，仅供学习研究
+        看财新 · 财新周刊 + 每日新闻
+        <br />
+        数据来源于公开抓取，仅供个人学习研究
       </footer>
-    </>
+    </MeContext.Provider>
   )
 }

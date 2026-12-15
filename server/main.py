@@ -14,11 +14,13 @@
 import os
 import time
 from typing import Any
+from contextlib import asynccontextmanager
 
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
 import requests
+from pydantic import BaseModel
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,8 +39,48 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 ISSUER = os.environ.get("LOGTO_ISSUER", "https://auth.focus.beer/oidc")
 AUDIENCE = os.environ.get("LOGTO_AUDIENCE", "https://caixin.focus.beer/api")
 STATIC_DIR = os.environ.get("STATIC_DIR", "/app/dist")
+# 管理员账号（Logto 用户名，逗号分隔）：启动后这些人自动获得 admin 角色 + 直接通过白名单
+ADMIN_USERNAMES = {
+    x.strip() for x in (os.environ.get("ADMIN_USERNAMES", "zhaomaota97") or "").split(",") if x.strip()
+}
 
-app = FastAPI(title="caixin-web", docs_url=None, redoc_url=None, openapi_url=None)
+
+MEMBERS_DDL = """
+create table if not exists members (
+    user_id    text primary key,
+    username   text,
+    name       text,
+    role       text not null default 'user',
+    status     text not null default 'pending',
+    apps       jsonb not null default '{"caixin": true}'::jsonb,
+    note       text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+create index if not exists members_status_idx on members (status);
+"""
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """建表 + 幂等迁移（白名单表）。"""
+    conn = get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(MEMBERS_DDL)
+        conn.commit()
+    finally:
+        get_pool().putconn(conn)
+    yield
+
+
+app = FastAPI(
+    title="caixin-web",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
 
 _jwks = PyJWKClient(ISSUER.rstrip("/") + "/jwks", cache_keys=True)
 
@@ -127,17 +169,230 @@ def rows(cur) -> list[dict[str, Any]]:
     return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
+# ---- 白名单（访问控制）----
+# 规则：任何登录用户第一次调接口时自动登记为 pending；已登记且 approved 才能读数据。
+# 管理员（ADMIN_USERNAMES）自动 admin + approved，可在 /admin 里审批新用户。
+
+def _claims_username(claims: dict[str, Any]) -> str:
+    return str(claims.get("username") or claims.get("name") or "").strip()
+
+
+def ensure_member(conn, claims: dict[str, Any]) -> dict[str, Any]:
+    """取（或登记）当前用户的成员记录，返回该行。"""
+    user_id = str(claims.get("sub") or "")
+    username = _claims_username(claims)
+    name = str(claims.get("name") or "")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="token 缺少 sub")
+
+    is_admin_name = username in ADMIN_USERNAMES
+    with conn.cursor() as cur:
+        cur.execute("select * from members where user_id = %s", (user_id,))
+        found = rows(cur)
+        if not found:
+            cur.execute(
+                """
+                insert into members (user_id, username, name, role, status)
+                values (%s, %s, %s, %s, %s)
+                on conflict (user_id) do nothing
+                returning *
+                """,
+                (
+                    user_id,
+                    username,
+                    name,
+                    "admin" if is_admin_name else "user",
+                    "approved" if is_admin_name else "pending",
+                ),
+            )
+            inserted = rows(cur)
+        else:
+            inserted = []
+            # 用户名/昵称可能变化；管理员名单随时生效
+            cur.execute(
+                """
+                update members set
+                    username = coalesce(nullif(%s, ''), username),
+                    name = coalesce(nullif(%s, ''), name),
+                    role = case when %s then 'admin' else role end,
+                    status = case when %s then 'approved' else status end,
+                    updated_at = now()
+                where user_id = %s and (
+                    username is distinct from coalesce(nullif(%s, ''), username)
+                    or name is distinct from coalesce(nullif(%s, ''), name)
+                    or (%s and (role <> 'admin' or status <> 'approved'))
+                )
+                returning *
+                """,
+                (username, name, is_admin_name, is_admin_name, user_id, username, name, is_admin_name),
+            )
+            updated = rows(cur)
+    conn.commit()
+
+    if inserted:
+        return inserted[0]
+    if updated:
+        return updated[0]
+    with conn.cursor() as cur:
+        cur.execute("select * from members where user_id = %s", (user_id,))
+        return rows(cur)[0]
+
+
+def require_member(request: Request, conn=Depends(db)) -> dict[str, Any]:
+    """已登录 + 在白名单里（approved）。pending 用户拿到 403。"""
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    if member.get("role") == "admin":
+        return member
+    if member.get("status") != "approved":
+        raise HTTPException(status_code=403, detail="账号待管理员审批")
+    apps = member.get("apps") or {}
+    if not apps.get("caixin", False):
+        raise HTTPException(status_code=403, detail="没有看财新的访问权限")
+    return member
+
+
+def require_admin(request: Request, conn=Depends(db)) -> dict[str, Any]:
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    if member.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return member
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"ok": "true"}
 
 
+# ---- 当前用户 & 白名单管理 ----
+
+def _member_public(member: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "userId": member.get("user_id"),
+        "username": member.get("username"),
+        "name": member.get("name"),
+        "role": member.get("role"),
+        "status": member.get("status"),
+        "apps": member.get("apps") or {},
+        "note": member.get("note"),
+        "createdAt": member.get("created_at"),
+    }
+
+
+@app.get("/api/me")
+def api_me(request: Request, conn=Depends(db)):
+    """当前登录用户的白名单状态（前端据此决定放行 / 显示待审批 / 显示管理入口）。"""
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    data = _member_public(member)
+    data["canAccess"] = bool(
+        member.get("role") == "admin"
+        or (member.get("status") == "approved" and (member.get("apps") or {}).get("caixin", False))
+    )
+    return data
+
+
+class MemberPatch(BaseModel):
+    status: str | None = None  # approved | pending | blocked
+    role: str | None = None  # admin | user
+    apps: dict[str, bool] | None = None
+    note: str | None = None
+
+
+@app.get("/api/admin/members")
+def admin_list_members(
+    status: str | None = Query(None),
+    q: str | None = Query(None, max_length=50),
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    """白名单列表（管理员）。待审批的排在最前。"""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    if q:
+        clauses.append("(coalesce(username,'') ilike %s or coalesce(name,'') ilike %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    where = ("where " + " and ".join(clauses)) if clauses else ""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            select * from members
+            {where}
+            order by case status when 'pending' then 0 when 'approved' then 1 else 2 end,
+                     created_at desc
+            """,
+            params,
+        )
+        items = [_member_public(m) for m in rows(cur)]
+        cur.execute(
+            """
+            select status, count(*)::int as n from members group by status
+            """
+        )
+        counts = {r["status"]: r["n"] for r in rows(cur)}
+    return {"items": items, "counts": counts}
+
+
+@app.patch("/api/admin/members/{user_id}")
+def admin_update_member(
+    user_id: str,
+    payload: MemberPatch,
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    sets: list[str] = []
+    params: list[Any] = []
+    if payload.status is not None:
+        if payload.status not in ("approved", "pending", "blocked"):
+            raise HTTPException(status_code=400, detail="status 只能是 approved/pending/blocked")
+        sets.append("status = %s")
+        params.append(payload.status)
+    if payload.role is not None:
+        if payload.role not in ("admin", "user"):
+            raise HTTPException(status_code=400, detail="role 只能是 admin/user")
+        sets.append("role = %s")
+        params.append(payload.role)
+    if payload.apps is not None:
+        sets.append("apps = %s")
+        params.append(psycopg2.extras.Json({k: bool(v) for k, v in payload.apps.items()}))
+    if payload.note is not None:
+        sets.append("note = %s")
+        params.append(payload.note)
+    if not sets:
+        raise HTTPException(status_code=400, detail="没有要修改的字段")
+    sets.append("updated_at = now()")
+    params.append(user_id)
+    with conn.cursor() as cur:
+        cur.execute(f"update members set {', '.join(sets)} where user_id = %s returning *", params)
+        data = rows(cur)
+    conn.commit()
+    if not data:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return _member_public(data[0])
+
+
+@app.delete("/api/admin/members/{user_id}")
+def admin_delete_member(
+    user_id: str,
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    with conn.cursor() as cur:
+        cur.execute("delete from members where user_id = %s returning user_id", (user_id,))
+        gone = rows(cur)
+    conn.commit()
+    if not gone:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return {"deleted": user_id}
+
+
 
 
 # ---- App 登录（Logto Experience API，自带 UI）----
-from pydantic import BaseModel  # noqa: E402
-
-
 class SmsSendIn(BaseModel):
     phone: str
 
@@ -195,7 +450,7 @@ def list_issues(
     page: int = Query(0, ge=0),
     page_size: int = Query(18, ge=1, le=100),
     conn=Depends(db),
-    _claims: dict = Depends(verify_token),
+    _member: dict = Depends(require_member),
 ):
     where = ["issue_num is not null", "cover_image is not null", "issue_num > 0"]
     params: list[Any] = []
@@ -215,7 +470,7 @@ def list_issues(
 
 
 @app.get("/api/issues/{cw_num}")
-def get_issue(cw_num: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+def get_issue(cw_num: str, conn=Depends(db), _member: dict = Depends(require_member)):
     with conn.cursor() as cur:
         cur.execute(
             "select cw_num, title, publish_date, cover_image, issue_num from issues where cw_num = %s",
@@ -228,7 +483,7 @@ def get_issue(cw_num: str, conn=Depends(db), _claims: dict = Depends(verify_toke
 
 
 @app.get("/api/issues/{cw_num}/articles")
-def get_issue_articles(cw_num: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+def get_issue_articles(cw_num: str, conn=Depends(db), _member: dict = Depends(require_member)):
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -243,7 +498,7 @@ def get_issue_articles(cw_num: str, conn=Depends(db), _claims: dict = Depends(ve
 
 
 @app.get("/api/articles/{article_id}")
-def get_article(article_id: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+def get_article(article_id: str, conn=Depends(db), _member: dict = Depends(require_member)):
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -266,7 +521,7 @@ def list_news(
     channel: str | None = Query(None, max_length=20),
     q: str | None = Query(None, max_length=50),
     conn=Depends(db),
-    _claims: dict = Depends(verify_token),
+    _member: dict = Depends(require_member),
 ):
     """财新新闻列表。channel 为空表示全部频道；q 按标题/摘要模糊搜索。"""
     clauses: list[str] = []
@@ -293,7 +548,7 @@ def list_news(
 
 
 @app.get("/api/news/channels")
-def list_news_channels(conn=Depends(db), _claims: dict = Depends(verify_token)):
+def list_news_channels(conn=Depends(db), _member: dict = Depends(require_member)):
     """新闻频道列表（App 顶部分类 tab 用）。按条数倒序，保证常用频道在前。"""
     with conn.cursor() as cur:
         cur.execute(
@@ -309,7 +564,7 @@ def list_news_channels(conn=Depends(db), _claims: dict = Depends(verify_token)):
 
 
 @app.get("/api/news/{news_id}")
-def get_news(news_id: str, conn=Depends(db), _claims: dict = Depends(verify_token)):
+def get_news(news_id: str, conn=Depends(db), _member: dict = Depends(require_member)):
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -330,7 +585,7 @@ def search(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     conn=Depends(db),
-    _claims: dict = Depends(verify_token),
+    _member: dict = Depends(require_member),
 ):
     pattern = f"%{q}%"
     sql = """

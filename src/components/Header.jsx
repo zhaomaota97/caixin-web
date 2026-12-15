@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate, useLocation, useSearchParams } from 'react-
 import { useTheme } from '../ThemeContext.jsx'
 import { useLogto, REDIRECT_URI, POST_LOGOUT_REDIRECT_URI } from '../logto.jsx'
 import { IconSearch, IconContrast, IconCheck, IconDownload } from './Icons.jsx'
+import { useMe } from '../App.jsx'
 
 // 安卓安装包下载页挂在官网下
 const APP_DOWNLOAD_URL = 'https://focus.beer/app/caixin/'
@@ -18,6 +19,7 @@ export default function Header() {
 
   // Optional Logto login — browsing stays public; this is just an entry point.
   const { isAuthenticated, signIn, signOut, getIdTokenClaims } = useLogto()
+  const { isAdmin } = useMe()
   const [account, setAccount] = useState(null)
   useEffect(() => {
     if (!isAuthenticated) return
@@ -72,10 +74,12 @@ export default function Header() {
           </div>
         </Link>
 
-        <nav className="header-nav">
-          <NavLink to="/" end>最新周刊</NavLink>
-          <NavLink to="/search">全文检索</NavLink>
-        </nav>
+          <nav className="header-nav">
+            <NavLink to="/" end>最新周刊</NavLink>
+            <NavLink to="/news">财新新闻</NavLink>
+            <NavLink to="/search">全文检索</NavLink>
+            {isAdmin ? <NavLink to="/admin">管理</NavLink> : null}
+          </nav>
 
         <form className="header-search" onSubmit={onSubmit}>
           <input
