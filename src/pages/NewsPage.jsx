@@ -36,6 +36,7 @@ function NewsRow({ item }) {
         {item.summary ? <p className="news-summary">{item.summary}</p> : null}
         <div className="news-meta">
           {item.source ? <span className="news-chip">{item.source}</span> : null}
+          {item.has_body === false ? <span className="news-neutral">仅摘要</span> : null}
           {item.author ? <span className="news-author">{item.author}</span> : null}
         </div>
       </div>

@@ -678,3 +678,13 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 
 /* 切换 tab 加载新数据时，旧内容淡一下而不是消失（避免高度塌陷 → 页面抖动） */
 .issue-grid.dimmed, .news-list.dimmed { opacity: 0.55; transition: opacity 0.12s ease; }
+/* 无全文的新闻条目标记 */
+.news-neutral {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--mutedText);
+  background: var(--cardBg);
+  border: 1px solid var(--border);
+}

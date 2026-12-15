@@ -1067,7 +1067,8 @@ def list_news(
     with conn.cursor() as cur:
         cur.execute(
             f"""
-            select id, title, summary, author, source, publish_date, url, cover_image
+            select id, title, summary, author, source, publish_date, url, cover_image,
+                   (coalesce(content_html, '') <> '') as has_body
             from news
             {where}
             order by publish_date desc nulls last, created_at desc
@@ -1099,7 +1100,8 @@ def get_news(news_id: str, conn=Depends(db), _member: dict = Depends(require_mem
     with conn.cursor() as cur:
         cur.execute(
             """
-            select id, title, summary, author, source, publish_date, url, cover_image, content_html
+            select id, title, summary, author, source, publish_date, url, cover_image, content_html,
+                   (coalesce(content_html, '') <> '') as has_body
             from news where id = %s
             """,
             (news_id,),
