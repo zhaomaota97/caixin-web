@@ -68,13 +68,12 @@ export default function HomePage() {
     loadingRef.current = false
     pageRef.current = 0
     setHasMore(true)
-    window.scrollTo({ top: 0 })
-    // 先用缓存秒开
+    if (window.scrollY > 0) window.scrollTo({ top: 0 })
+    // 先用缓存秒开；没有缓存就保留上一屏内容，避免切换 tab 时页面高度塌陷造成抖动
     try {
       const cached = localStorage.getItem(`issues_${year}`)
       if (cached) setIssues(JSON.parse(cached))
-      else setIssues([])
-    } catch { setIssues([]) }
+    } catch { /* ignore */ }
     fetchIssues(0, year, reqId)
   }, [year, fetchIssues])
 
@@ -101,7 +100,7 @@ export default function HomePage() {
         ))}
       </div>
 
-      <div className="issue-grid">
+      <div className={`issue-grid${loading && issues.length ? ' dimmed' : ''}`}>
         {issues.map((item, i) => (
           <IssueCard key={item.cw_num} item={item} isNewest={i === 0 && year === '全部'} />
         ))}

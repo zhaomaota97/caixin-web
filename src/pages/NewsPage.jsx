@@ -122,8 +122,8 @@ export default function NewsPage() {
     loadingRef.current = false
     pageRef.current = 0
     setHasMore(true)
-    setItems([])
-    window.scrollTo({ top: 0 })
+    if (window.scrollY > 0) window.scrollTo({ top: 0 })
+    // 不立刻清空：保留旧内容直到新频道数据到达，避免列表高度塌陷导致切换抖动
     fetchPage(0, channel, reqId)
   }, [channel, fetchPage])
 
@@ -164,7 +164,7 @@ export default function NewsPage() {
         ))}
       </div>
 
-      <div className="news-list">
+      <div className={`news-list${loading && items.length ? ' dimmed' : ''}`}>
         {groups.map((g) =>
           g.type === 'header' ? (
             <div className="news-date-head" key={g.key}>

@@ -103,13 +103,19 @@ img { display: block; }
 
 /* ============ 年份过滤 tabs ============ */
 .year-tabs {
-  display: flex; gap: 22px; align-items: baseline;
-  overflow-x: auto; padding: 6px 2px 18px; margin-bottom: 8px;
+  display: flex; gap: 22px; align-items: center;
+  /* 固定高度 + 固定行盒：选中项字号 16→22 变大时不再撑高整条 tab 栏，避免切换瞬间页面上下抖 */
+  height: 52px; min-height: 52px; box-sizing: border-box;
+  overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+  padding: 0 2px !important; margin-bottom: 8px;
   border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
 }
+.year-tabs::-webkit-scrollbar { display: none; }
 .year-tabs button {
   font-size: 16px; color: var(--mutedText); font-weight: 500;
-  white-space: nowrap; padding: 2px 0; transition: color 0.2s;
+  white-space: nowrap; padding: 0; transition: color 0.2s;
+  line-height: 52px; height: 52px; display: inline-flex; align-items: center;
 }
 .year-tabs button:hover { color: var(--text); }
 .year-tabs button.active { font-size: 22px; font-weight: 900; color: var(--text); }
@@ -669,3 +675,6 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 @media (max-width: 640px) {
   .account-menu { width: 210px; }
 }
+
+/* 切换 tab 加载新数据时，旧内容淡一下而不是消失（避免高度塌陷 → 页面抖动） */
+.issue-grid.dimmed, .news-list.dimmed { opacity: 0.55; transition: opacity 0.12s ease; }
