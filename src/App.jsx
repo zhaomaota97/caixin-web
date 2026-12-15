@@ -40,16 +40,19 @@ export default function App() {
 
   const [me, setMe] = useState(null)
   const [meState, setMeState] = useState('idle') // idle | loading | done | error
+  const [meError, setMeError] = useState('')
 
   const loadMe = React.useCallback(async () => {
     if (!authed) return
     setMeState('loading')
+    setMeError('')
     try {
       const data = await api('/api/me')
       setMe(data)
       setMeState('done')
     } catch (e) {
       setMe(null)
+      setMeError(e.message || '权限校验失败')
       setMeState('error')
     }
   }, [api, authed])
@@ -78,7 +81,8 @@ export default function App() {
   if (meState === 'error') {
     return (
       <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center' }}>
-        <div style={{ marginBottom: 12 }}>权限校验失败</div>
+        <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>无法进入看财新</div>
+        <div style={{ color: 'var(--subText)', marginBottom: 16, lineHeight: 1.7 }}>{meError}</div>
         <button className="btn-load" onClick={loadMe}>重试</button>
       </div>
     )

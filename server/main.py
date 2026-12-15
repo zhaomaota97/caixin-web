@@ -53,12 +53,27 @@ create table if not exists members (
     role       text not null default 'user',
     status     text not null default 'pending',
     apps       jsonb not null default '{"caixin": true}'::jsonb,
+    device_limit int not null default 1,
     note       text,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
 create index if not exists members_status_idx on members (status);
+alter table members add column if not exists device_limit int not null default 1;
+
+create table if not exists member_devices (
+    user_id    text not null,
+    device_id  text not null,
+    label      text,
+    first_seen timestamptz not null default now(),
+    last_seen  timestamptz not null default now(),
+    primary key (user_id, device_id)
+);
+create index if not exists member_devices_seen_idx on member_devices (user_id, last_seen desc);
 """
+
+# 一台设备超过这么久没动静就算下线（可重新占用名额）
+DEVICE_TTL_DAYS = int(os.environ.get("DEVICE_TTL_DAYS", "30"))
 
 
 @asynccontextmanager
@@ -249,7 +264,59 @@ def require_member(request: Request, conn=Depends(db)) -> dict[str, Any]:
     apps = member.get("apps") or {}
     if not apps.get("caixin", False):
         raise HTTPException(status_code=403, detail="没有看财新的访问权限")
+    # 设备并发限制：同一账号最多 device_limit 台设备同时在线
+    _check_device(request, conn, member)
     return member
+
+
+def _device_id(request: Request) -> str:
+    return (request.headers.get("x-device-id") or "").strip()[:64]
+
+
+def _device_label(request: Request) -> str:
+    raw = (request.headers.get("x-device-name") or request.headers.get("user-agent") or "").strip()
+    return raw[:80]
+
+
+def _check_device(request: Request, conn, member: dict[str, Any]) -> None:
+    """校验/刷新设备占用。超过上限的**新设备**直接 403（已有设备照常放行）。
+
+    规则：同一账号在 DEVICE_TTL_DAYS 天内活跃的设备数不得超过 device_limit。
+    客户端要在请求头带 X-Device-Id（落地为 uuid）；没带的老客户端不限制，升级后自动生效。
+    """
+    device_id = _device_id(request)
+    if not device_id:
+        return  # 老客户端没带设备标识：不作限制（升级后自动生效）
+    user_id = member["user_id"]
+    limit = int(member.get("device_limit") or 1)
+    if member.get("role") == "admin":
+        limit = max(limit, 10)  # 管理员放宽，避免把自己锁在外面
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select device_id from member_devices
+            where user_id = %s and last_seen > now() - (%s || ' days')::interval
+            order by last_seen desc
+            """,
+            (user_id, DEVICE_TTL_DAYS),
+        )
+        active = [r["device_id"] for r in rows(cur)]
+        if device_id not in active and len(active) >= limit:
+            conn.rollback()
+            raise HTTPException(
+                status_code=403,
+                detail=f"同时在线设备已达上限（{limit} 台）。请在其它设备退出，或在设置里踢掉其他设备后重试",
+            )
+        cur.execute(
+            """
+            insert into member_devices (user_id, device_id, label)
+            values (%s, %s, %s)
+            on conflict (user_id, device_id) do update
+              set last_seen = now(), label = coalesce(nullif(excluded.label, ''), member_devices.label)
+            """,
+            (user_id, device_id, _device_label(request)),
+        )
+    conn.commit()
 
 
 def require_admin(request: Request, conn=Depends(db)) -> dict[str, Any]:
@@ -275,6 +342,7 @@ def _member_public(member: dict[str, Any]) -> dict[str, Any]:
         "role": member.get("role"),
         "status": member.get("status"),
         "apps": member.get("apps") or {},
+        "deviceLimit": member.get("device_limit"),
         "note": member.get("note"),
         "createdAt": member.get("created_at"),
     }
@@ -293,10 +361,59 @@ def api_me(request: Request, conn=Depends(db)):
     return data
 
 
+@app.get("/api/me/devices")
+def api_my_devices(request: Request, conn=Depends(db)):
+    """当前账号的在线设备（含本机标记）与上限。"""
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    current = _device_id(request)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select device_id, label, first_seen, last_seen
+            from member_devices
+            where user_id = %s and last_seen > now() - (%s || ' days')::interval
+            order by last_seen desc
+            """,
+            (member["user_id"], DEVICE_TTL_DAYS),
+        )
+        devices = [
+            {
+                "deviceId": r["device_id"],
+                "label": r["label"],
+                "firstSeen": r["first_seen"],
+                "lastSeen": r["last_seen"],
+                "current": r["device_id"] == current,
+            }
+            for r in rows(cur)
+        ]
+    return {"items": devices, "deviceLimit": member.get("device_limit") or 1}
+
+
+@app.delete("/api/me/devices")
+def api_clear_my_devices(request: Request, conn=Depends(db)):
+    """踢掉其它设备（保留当前这台），用于设备数超限时自救。"""
+    claims = verify_token(request)
+    member = ensure_member(conn, claims)
+    current = _device_id(request)
+    with conn.cursor() as cur:
+        if current:
+            cur.execute(
+                "delete from member_devices where user_id = %s and device_id <> %s",
+                (member["user_id"], current),
+            )
+        else:
+            cur.execute("delete from member_devices where user_id = %s", (member["user_id"],))
+        removed = cur.rowcount
+    conn.commit()
+    return {"removed": removed}
+
+
 class MemberPatch(BaseModel):
     status: str | None = None  # approved | pending | blocked
     role: str | None = None  # admin | user
     apps: dict[str, bool] | None = None
+    deviceLimit: int | None = None
     note: str | None = None
 
 
@@ -359,6 +476,11 @@ def admin_update_member(
     if payload.apps is not None:
         sets.append("apps = %s")
         params.append(psycopg2.extras.Json({k: bool(v) for k, v in payload.apps.items()}))
+    if payload.deviceLimit is not None:
+        if payload.deviceLimit < 1 or payload.deviceLimit > 20:
+            raise HTTPException(status_code=400, detail="deviceLimit 取值 1~20")
+        sets.append("device_limit = %s")
+        params.append(payload.deviceLimit)
     if payload.note is not None:
         sets.append("note = %s")
         params.append(payload.note)
@@ -373,6 +495,20 @@ def admin_update_member(
     if not data:
         raise HTTPException(status_code=404, detail="用户不存在")
     return _member_public(data[0])
+
+
+@app.post("/api/admin/members/{user_id}/devices/reset")
+def admin_reset_devices(
+    user_id: str,
+    conn=Depends(db),
+    _admin: dict = Depends(require_admin),
+):
+    """管理员清空某用户的全部在线设备（用户下次打开需重新占用名额）。"""
+    with conn.cursor() as cur:
+        cur.execute("delete from member_devices where user_id = %s", (user_id,))
+        removed = cur.rowcount
+    conn.commit()
+    return {"removed": removed}
 
 
 @app.delete("/api/admin/members/{user_id}")

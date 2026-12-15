@@ -112,6 +112,7 @@ export default function AdminPage() {
           <span>角色</span>
           <span>状态</span>
           <span>看财新</span>
+          <span>设备上限</span>
           <span>注册时间</span>
           <span>操作</span>
         </div>
@@ -145,6 +146,20 @@ export default function AdminPage() {
                   onChange={(e) => patch(m.userId, { apps: { ...(m.apps || {}), caixin: e.target.checked } })}
                 />
               </span>
+              <span>
+                <input
+                  className="admin-num"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={m.deviceLimit ?? 1}
+                  disabled={pending}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    if (v >= 1 && v <= 20) patch(m.userId, { deviceLimit: v })
+                  }}
+                />
+              </span>
               <span className="admin-date">{(m.createdAt || '').slice(0, 10)}</span>
               <span className="admin-actions">
                 {m.status !== 'approved' ? (
@@ -158,6 +173,24 @@ export default function AdminPage() {
                 )}
                 <button className="danger" disabled={pending || isSelf} onClick={() => remove(m.userId, m.username)}>
                   移除
+                </button>
+                <button
+                  disabled={pending}
+                  title="清空该账号所有在线设备"
+                  onClick={async () => {
+                    if (!window.confirm(`清空「${m.username || m.userId}」的全部在线设备？`)) return
+                    setBusy(m.userId)
+                    try {
+                      await api(`/api/admin/members/${encodeURIComponent(m.userId)}/devices/reset`, { method: 'POST' })
+                      await load()
+                    } catch (e) {
+                      setError(e.message || '操作失败')
+                    } finally {
+                      setBusy('')
+                    }
+                  }}
+                >
+                  重置设备
                 </button>
               </span>
             </div>

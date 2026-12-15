@@ -529,7 +529,7 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 .admin-error { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(211,47,47,.1); color: #d32f2f; font-size: 14px; }
 .admin-table { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .admin-row {
-  display: grid; grid-template-columns: 2.2fr .9fr .8fr .6fr .9fr 1.4fr;
+  display: grid; grid-template-columns: 2fr .9fr .8fr .5fr .6fr .9fr 1.9fr;
   gap: 10px; align-items: center; padding: 12px 16px;
   border-bottom: 1px solid var(--border); font-size: 14px;
 }
@@ -555,6 +555,10 @@ mark.search-hl { border-radius: 2px; padding: 0 2px; }
 .admin-actions button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
 .admin-actions button.danger:hover:not(:disabled) { border-color: #d32f2f; color: #d32f2f; }
 .admin-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.admin-num {
+  width: 64px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--cardBg); color: var(--text);
+}
 
 @media (max-width: 760px) {
   .news-row { gap: 12px; }

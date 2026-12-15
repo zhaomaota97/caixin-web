@@ -1,6 +1,21 @@
 import { useCallback, useRef } from 'react'
 import { useLogto, API_RESOURCE, API_SCOPE } from './logto.jsx'
 
+/** 稳定的设备标识（同一浏览器一个 id），后端据此限制同时在线设备数 */
+function deviceId() {
+  const KEY = 'caixin_device_id'
+  try {
+    let id = localStorage.getItem(KEY)
+    if (!id) {
+      id = (globalThis.crypto?.randomUUID?.() || `web-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+      localStorage.setItem(KEY, id)
+    }
+    return id
+  } catch {
+    return 'web-unknown'
+  }
+}
+
 /**
  * 带 Logto access token 的 fetch。
  *
@@ -22,6 +37,8 @@ export function useApi() {
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(options.headers || {}),
+        'X-Device-Id': deviceId(),
+        'X-Device-Name': `Web · ${navigator.platform || 'browser'}`,
         Authorization: `Bearer ${token}`,
       },
     })
