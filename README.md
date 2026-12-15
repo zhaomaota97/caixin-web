@@ -12,10 +12,13 @@
 </p>
 
 <p align="center">
-  <img alt="lang" src="https://img.shields.io/badge/JavaScript-ES2022-f7df1e?logo=javascript&logoColor=white" />
-  <img alt="license" src="https://img.shields.io/badge/license-%E4%BB%85%E4%BE%9B%E5%AD%A6%E4%B9%A0%E7%A0%94%E7%A9%B6-lightgrey" />
-  <img alt="deploy" src="https://img.shields.io/badge/deploy-ACR%20%2B%20Traefik-informational" />
-  <img alt="ecosystem" src="https://img.shields.io/badge/eco-Focus%20Suite-6f42c1" />
+  <a href="https://github.com/zhaomaota97/caixin-web/actions/workflows/deploy.yml"><img alt="ci" src="https://github.com/zhaomaota97/caixin-web/actions/workflows/deploy.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/zhaomaota97/caixin-web/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/zhaomaota97/caixin-web?color=3da639" /></a>
+  <img alt="stack" src="https://img.shields.io/badge/stack-React%20%2B%20FastAPI-1f3a5f" />
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-3da639" />
+  <img alt="deploy" src="https://img.shields.io/badge/deploy-ACR%20%2B%20Traefik-2496ed" />
+  <a href="https://github.com/zhaomaota97/focus-infra/blob/main/docs/ECOSYSTEM.md"><img alt="ecosystem" src="https://img.shields.io/badge/eco-Focus%20Suite-6f42c1" /></a>
+  <a href="https://github.com/zhaomaota97/caixin-web/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/zhaomaota97/caixin-web?style=social" /></a>
 </p>
 
 > **本仓库是 [Focus 生态](https://github.com/zhaomaota97/focus-infra/blob/main/docs/ECOSYSTEM.md) 的一部分**：
@@ -62,6 +65,17 @@
 不需要独立 nginx；`/assets` 走 `StaticFiles`，其余路径回落 `index.html`（SPA history 回退）；
 推 `main` 自动走 `focus-infra` 可复用流水线（构建 → ACR → 内网拉取 → Traefik 路由 → 健康检查回滚）；
 生产构建 `base` 指向 `CDN_BASE`，带 hash 的 JS/CSS 走 CDN 长缓存，`index.html` 仍由源站提供。
+
+---
+
+## 🖼 界面预览
+
+> 真实截图（从线上环境抓取，非示意稿）。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/zhaomaota97/focus-infra/main/docs/assets/shots/shot-caixin-login.png" alt="登录入口（统一账号）" width="100%" />
+</p>
+<p align="center"><sub>登录入口（统一账号）</sub></p>
 
 ---
 
