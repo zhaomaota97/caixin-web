@@ -24,6 +24,13 @@ function deviceId() {
  *
  * options 与 fetch 一致（method / headers / body），会与 Authorization 合并。
  */
+/** 带 HTTP 状态的错误（App 里据此区分「要重新登录」和「没权限」） */
+function apiError(message, status) {
+  const err = new Error(message)
+  err.status = status
+  return err
+}
+
 export function useApi() {
   const { getAccessToken } = useLogto()
   const getTokenRef = useRef(getAccessToken)
@@ -31,7 +38,7 @@ export function useApi() {
 
   return useCallback(async (path, options = {}) => {
     const token = await getTokenRef.current(API_RESOURCE, undefined, [API_SCOPE])
-    if (!token) throw new Error('未登录')
+    if (!token) throw apiError('未登录', 401)
     const res = await fetch(path, {
       ...options,
       headers: {
@@ -42,16 +49,16 @@ export function useApi() {
         Authorization: `Bearer ${token}`,
       },
     })
-    if (res.status === 401) throw new Error('登录已失效，请重新登录')
+    if (res.status === 401) throw apiError('登录已失效，请重新登录', 401)
     if (res.status === 403) {
       let detail = ''
       try {
         const body = await res.json()
         detail = body?.detail || ''
       } catch {}
-      throw new Error(detail || '没有访问权限')
+      throw apiError(detail || '没有访问权限', 403)
     }
-    if (!res.ok) throw new Error(`接口错误 ${res.status}`)
+    if (!res.ok) throw apiError(`接口错误 ${res.status}`, res.status)
     if (res.status === 204) return {}
     return res.json()
   }, [])

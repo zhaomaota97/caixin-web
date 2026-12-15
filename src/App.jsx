@@ -46,6 +46,7 @@ export default function App() {
   const [me, setMe] = useState(null)
   const [meState, setMeState] = useState('idle') // idle | loading | done | error
   const [meError, setMeError] = useState('')
+  const signInStarted = useRef(false)
 
   const loadMe = React.useCallback(async () => {
     if (!authed) return
@@ -56,11 +57,22 @@ export default function App() {
       setMe(data)
       setMeState('done')
     } catch (e) {
+      // 401 = 没登录 / 会话过期：直接踢回登录页，绝不显示「激活码」这类界面
+      if (e?.status === 401) {
+        everAuthed.current = false
+        setMe(null)
+        setMeState('idle')
+        if (!signInStarted.current) {
+          signInStarted.current = true
+          signIn(REDIRECT_URI)
+        }
+        return
+      }
       setMe(null)
       setMeError(e.message || '权限校验失败')
       setMeState('error')
     }
-  }, [api, authed])
+  }, [api, authed, signIn])
 
   useEffect(() => {
     if (onCallback || isLoading || !authed) return
@@ -69,14 +81,31 @@ export default function App() {
 
   useEffect(() => {
     if (!onCallback && !isLoading && !authed) {
-      signIn(REDIRECT_URI)
+      if (!signInStarted.current) {
+        signInStarted.current = true
+        signIn(REDIRECT_URI)
+      }
     }
   }, [onCallback, isLoading, authed, signIn])
 
   if (onCallback) return <SignInCallback />
 
   if (!authed) {
-    return <div className="center-state" style={{ minHeight: '60vh' }}>正在验证登录…</div>
+    // 未登录：强制去登录页（不渲染任何业务界面，更不能出现激活码表单）
+    return (
+      <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center' }}>
+        <div style={{ marginBottom: 12 }}>正在跳转到登录页…</div>
+        <button
+          className="btn-load"
+          onClick={() => {
+            signInStarted.current = true
+            signIn(REDIRECT_URI)
+          }}
+        >
+          立即登录
+        </button>
+      </div>
+    )
   }
 
   if (meState === 'loading' || meState === 'idle') {
@@ -84,14 +113,29 @@ export default function App() {
   }
 
   if (meState === 'error') {
+    // 只有「已登录但没开通/到期」才给激活码入口；其它错误一律只给重试/重新登录
+    const canRedeem = /待审批|有效期|权限|开通/.test(meError || '')
     return (
       <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center' }}>
         <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>无法进入看财新</div>
         <div style={{ color: 'var(--subText)', marginBottom: 16, lineHeight: 1.7 }}>{meError}</div>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
-          <RedeemForm onDone={() => loadMe()} compact />
+        {canRedeem ? (
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <RedeemForm onDone={() => loadMe()} compact />
+          </div>
+        ) : null}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+          <button className="btn-load" onClick={loadMe}>重试</button>
+          <button
+            className="btn-load"
+            onClick={() => {
+              signInStarted.current = true
+              signIn(REDIRECT_URI)
+            }}
+          >
+            重新登录
+          </button>
         </div>
-        <button className="btn-load" onClick={loadMe}>重试</button>
       </div>
     )
   }
