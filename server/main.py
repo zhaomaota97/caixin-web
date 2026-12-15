@@ -13,6 +13,7 @@
 
 import os
 import time
+from datetime import datetime
 from typing import Any
 from contextlib import asynccontextmanager
 
@@ -54,12 +55,14 @@ create table if not exists members (
     status     text not null default 'pending',
     apps       jsonb not null default '{"caixin": true}'::jsonb,
     device_limit int not null default 1,
+    vip_until  timestamptz,              -- NULL = 永久有效；有空值以外的时间 = 到期时间
     note       text,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
 create index if not exists members_status_idx on members (status);
 alter table members add column if not exists device_limit int not null default 1;
+alter table members add column if not exists vip_until timestamptz;
 
 create table if not exists member_devices (
     user_id    text not null,
@@ -261,12 +264,25 @@ def require_member(request: Request, conn=Depends(db)) -> dict[str, Any]:
         return member
     if member.get("status") != "approved":
         raise HTTPException(status_code=403, detail="账号待管理员审批")
+    if not _access_valid(member):
+        raise HTTPException(status_code=403, detail="访问有效期已结束，请联系管理员续期")
     apps = member.get("apps") or {}
     if not apps.get("caixin", False):
         raise HTTPException(status_code=403, detail="没有看财新的访问权限")
     # 设备并发限制：同一账号最多 device_limit 台设备同时在线
     _check_device(request, conn, member)
     return member
+
+
+def _access_valid(member: dict[str, Any]) -> bool:
+    """访问是否有效：vip_until 为空 = 长期；否则必须晚于当前时间。"""
+    until = member.get("vip_until")
+    if until is None:
+        return True
+    try:
+        return until > datetime.now(until.tzinfo)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _device_id(request: Request) -> str:
@@ -343,6 +359,8 @@ def _member_public(member: dict[str, Any]) -> dict[str, Any]:
         "status": member.get("status"),
         "apps": member.get("apps") or {},
         "deviceLimit": member.get("device_limit"),
+        "validUntil": member.get("vip_until"),
+        "permanent": member.get("vip_until") is None,
         "note": member.get("note"),
         "createdAt": member.get("created_at"),
     }
@@ -356,7 +374,11 @@ def api_me(request: Request, conn=Depends(db)):
     data = _member_public(member)
     data["canAccess"] = bool(
         member.get("role") == "admin"
-        or (member.get("status") == "approved" and (member.get("apps") or {}).get("caixin", False))
+        or (
+            member.get("status") == "approved"
+            and (member.get("apps") or {}).get("caixin", False)
+            and _access_valid(member)
+        )
     )
     return data
 
@@ -414,6 +436,8 @@ class MemberPatch(BaseModel):
     role: str | None = None  # admin | user
     apps: dict[str, bool] | None = None
     deviceLimit: int | None = None
+    # 有效期：1m / 3m / 6m / 1y（从现在起算）/ permanent（置空）/ cancel（立即失效）
+    validity: str | None = None
     note: str | None = None
 
 
@@ -481,6 +505,22 @@ def admin_update_member(
             raise HTTPException(status_code=400, detail="deviceLimit 取值 1~20")
         sets.append("device_limit = %s")
         params.append(payload.deviceLimit)
+    if payload.validity is not None:
+        mapping = {
+            "1m": "1 month",
+            "3m": "3 months",
+            "6m": "6 months",
+            "1y": "1 year",
+        }
+        if payload.validity == "permanent":
+            sets.append("vip_until = NULL")
+        elif payload.validity == "cancel":
+            sets.append("vip_until = now() - interval '1 second'")
+        elif payload.validity in mapping:
+            sets.append("vip_until = now() + %s::interval")
+            params.append(mapping[payload.validity])
+        else:
+            raise HTTPException(status_code=400, detail="validity 取值 1m/3m/6m/1y/permanent/cancel")
     if payload.note is not None:
         sets.append("note = %s")
         params.append(payload.note)

@@ -14,6 +14,17 @@ import { useApi } from './api.js'
 export const MeContext = createContext({ me: null, canAccess: false, isAdmin: false, reload: () => {} })
 export const useMe = () => useContext(MeContext)
 
+
+/** 页脚低调显示访问有效期 */
+function validityText(me) {
+  if (!me || me.role === 'admin') return ''
+  if (me.permanent) return ' · 长期有效'
+  if (!me.validUntil) return ''
+  const d = new Date(me.validUntil)
+  if (Number.isNaN(d.getTime())) return ''
+  const s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return d.getTime() < Date.now() ? ` · 已于 ${s} 到期` : ` · 有效期至 ${s}`
+}
 function PendingScreen({ me }) {
   return (
     <div className="center-state" style={{ minHeight: '60vh', textAlign: 'center', padding: '0 24px' }}>
@@ -112,6 +123,7 @@ export default function App() {
         看财新 · 财新周刊 + 每日新闻
         <br />
         数据来源于公开抓取，仅供个人学习研究
+        <span className="footer-validity">{validityText(me)}</span>
       </footer>
     </MeContext.Provider>
   )
